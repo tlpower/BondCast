@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'home.bondcast'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'home.bondcast'
+        minSdk 26
+        targetSdk 35
+        testInstrumentationRunner 'home.bondcast.test.DecoderProbe'
+        versionCode 5
+        versionName '0.1.4'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        release {
+            // Sign the aligned release externally. Never commit a signing key.
+            debuggable false
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.9.2'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.9.2'
+    testImplementation 'junit:junit:4.13.2'
+}

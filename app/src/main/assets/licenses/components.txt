@@ -1,0 +1,45 @@
+BondCast   ·   GPL-3.0-only
+Copyright © 2026 BondCast contributors
+
+2026-12-12 修改了 UxPlay 的 Android 接入、服务发现、连接管理和镜像接收。各组件保留原有版权及许可。
+
+UxPlay 与 Playfair   ·   GNU GPL v3
+部分接收代码   ·   GNU LGPL v2.1 或更新版本
+主要贡献者包括 antimof、FDH2、Florian Draschbacher、dsafa22、Juho Vähä-Herttua 和 Esteban Kubata 等。完整出处见源码中的 notices/UxPlay-credits.md。
+
+libplist 与 libcnary   ·   GNU LGPL v2.1
+作者名单见源码中的 notices/libplist-AUTHORS。
+
+OpenSSL 3.5.10   ·   Apache License 2.0
+Copyright The OpenSSL Project Authors
+
+llhttp、jsmn、time64 与 csrp   ·   MIT
+版权及许可全文见「MIT 与其他声明」。
+
+AndroidX 与 Media3、Kotlin、JetBrains annotations、Guava 与 failureaccess   ·   Apache License 2.0
+感谢 Android Open Source Project、Google、JetBrains 和各项目贡献者。
+
+运行时库版本
+annotation-experimental-1.3.1
+annotation-jvm-1.6.0
+core-common-2.1.0
+core-runtime-2.1.0
+collection-1.2.0
+concurrent-futures-1.0.0
+core-1.8.0
+exifinterface-1.3.6
+lifecycle-common-2.3.1
+lifecycle-runtime-2.3.1
+media3-common-1.9.2
+media3-container-1.9.2
+media3-database-1.9.2
+media3-datasource-1.9.2
+media3-decoder-1.9.2
+media3-exoplayer-1.9.2
+media3-exoplayer-hls-1.9.2
+media3-extractor-1.9.2
+versionedparcelable-1.1.1
+failureaccess-1.0.2
+guava-33.3.1-android
+annotations-13.0
+kotlin-stdlib-2.2.20
