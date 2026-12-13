@@ -418,6 +418,10 @@ static uint32_t mdns_get_default_ipv4(void)
     return addr;
 }
 
+#ifdef __ANDROID__
+// Bionic added getifaddrs/freeifaddrs in Android 7. Older TVs use IPv4.
+__INTRODUCED_IN(24)
+#endif
 static int mdns_get_default_ipv6(unsigned char addr[16], unsigned int *scope_id)
 {
 #ifdef WIN32
@@ -1036,7 +1040,15 @@ int mdnsd_start(mdnsd_t *mdnsd, int ipv4_only)
     int error6 = 0;
 
     mdnsd->ipv4_addr = mdns_get_default_ipv4();
+#ifdef __ANDROID__
+    if (__builtin_available(android 24, *)) {
+        if (!ipv4_only) mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
+    } else {
+        ipv4_only = 1;
+    }
+#else
     if (!ipv4_only) mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
+#endif
 
     mdnsd->sock_fd4 = mdns_open_socket4(mdnsd->ipv4_addr);
     if (mdnsd->sock_fd4 < 0) {

@@ -54,7 +54,10 @@ class Renderer(private val address: Inet4Address, private val uuid: String,
             }
         }, "SSDP").start()
         events.scheduleAtFixedRate({
-            subscriptions.entries.removeIf { it.value.until <= System.nanoTime() }
+            val now = System.nanoTime()
+            for ((sid, sub) in subscriptions) {
+                if (sub.until <= now) subscriptions.remove(sid, sub)
+            }
             types.forEach { send(it, "alive", group) }
         }, 0, 120, TimeUnit.SECONDS)
         return location

@@ -9,13 +9,25 @@ android {
     ndkVersion '28.2.13676358'
     defaultConfig {
         applicationId 'home.bondcast'
-        minSdk 26
+        minSdk 21
         targetSdk 35
         testInstrumentationRunner 'home.bondcast.test.DecoderProbe'
-        versionCode 5
-        versionName '0.1.4'
+        versionCode 6
+        versionName '0.1.5'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
+    flavorDimensions 'platform'
+    productFlavors {
+        standard {
+            dimension 'platform'
+            minSdk 23
+        }
+        legacy {
+            dimension 'platform'
+        }
+    }
+    // Let the installer extract the matching ABI, including on older TV firmware.
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { buildConfig true }
     buildTypes {
         release {
@@ -35,7 +47,15 @@ android {
     }
 }
 dependencies {
-    implementation 'androidx.media3:media3-exoplayer:1.9.2'
-    implementation 'androidx.media3:media3-exoplayer-hls:1.9.2'
+    // Media3 1.9 requires API 23. Keep the older player confined to Android 5.
+    standardImplementation 'androidx.media3:media3-exoplayer:1.9.2'
+    standardImplementation 'androidx.media3:media3-exoplayer-hls:1.9.2'
+    legacyImplementation 'androidx.media3:media3-exoplayer:1.8.1'
+    legacyImplementation 'androidx.media3:media3-exoplayer-hls:1.8.1'
     testImplementation 'junit:junit:4.13.2'
+}
+
+// Keep the existing local verification command working across both flavors.
+tasks.register('testDebugUnitTest') {
+    dependsOn 'testLegacyDebugUnitTest', 'testStandardDebugUnitTest'
 }

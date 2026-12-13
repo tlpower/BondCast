@@ -295,13 +295,14 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
         }
     }
 
-    private fun speaker(): AudioTrack = track ?: AudioTrack.Builder()
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
-        .setAudioFormat(AudioFormat.Builder().setSampleRate(44100)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-        .setBufferSizeInBytes(maxOf(12288, AudioTrack.getMinBufferSize(44100,
-            AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)))
-        .build().also { track = it; it.play() }
+    private fun speaker(): AudioTrack = track ?: AudioTrack(
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build(),
+        AudioFormat.Builder().setSampleRate(44100)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
+        maxOf(12288, AudioTrack.getMinBufferSize(44100,
+            AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)),
+        AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
+    ).also { track = it; it.play() }
 
     private fun drain(codec: MediaCodec, isVideo: Boolean) {
         while (true) {

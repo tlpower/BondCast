@@ -19,6 +19,7 @@ internal class Avc {
     fun parameters() = Pair(checkNotNull(sps), checkNotNull(pps))
 
     /** Return the start of the frame payload, leaving the parameter sets in csd-0/1. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun inspect(data: ByteArray): Int {
         changed = false
         key = false

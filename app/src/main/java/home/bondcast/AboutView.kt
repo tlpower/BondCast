@@ -2,6 +2,8 @@ package home.bondcast
 
 import android.content.Context
 import android.graphics.*
+import android.os.Build
+import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.KeyEvent
@@ -28,7 +30,8 @@ class AboutView(context: Context, private val close: () -> Unit) : View(context)
         Item("Apache 2.0", "OpenSSL、AndroidX、Kotlin 与 Guava", "OpenSSL"),
         Item("MIT 与其他声明", "llhttp、jsmn、time64 等", "additional")
     )
-    private val summary = """局域网投屏接收端   ·   Android TV   ·   最高 1080p
+    private val edition = if (BuildConfig.FLAVOR == "legacy") "Android 5 兼容版" else "标准版"
+    private val summary = """局域网投屏接收端   ·   $edition   ·   最高 1080p
 
 © 2026 BondCast contributors
 本程序按 GNU GPL 第 3 版发布。你可以依照该许可使用、修改和再分发本程序。在适用法律允许的范围内，本程序不提供任何担保。许可全文可在左侧查阅。
@@ -52,8 +55,13 @@ github.com/tlpower/BondCast/releases/tag/v${BuildConfig.VERSION_NAME}
         val item = items[index]
         val content = if (item.file.isEmpty()) summary else
             context.assets.open("licenses/${item.file}.txt").bufferedReader().use { it.readText().trim() }
-        body = StaticLayout.Builder.obtain(content, 0, content.length, text, 740)
-            .setLineSpacing(5f, 1f).setIncludePad(false).build()
+        body = if (Build.VERSION.SDK_INT >= 23) {
+            StaticLayout.Builder.obtain(content, 0, content.length, text, 740)
+                .setLineSpacing(5f, 1f).setIncludePad(false).build()
+        } else {
+            @Suppress("DEPRECATION")
+            StaticLayout(content, text, 740, Layout.Alignment.ALIGN_NORMAL, 1f, 5f, false)
+        }
         offset = 0
         reading = false
         contentDescription = item.title

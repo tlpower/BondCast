@@ -43,6 +43,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
     }
     companion object { private val network = Executors.newSingleThreadExecutor() }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -110,8 +111,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
 
     private fun address(): Inet4Address? {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        return cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+        val active = if (Build.VERSION.SDK_INT >= 23) cm.activeNetwork else {
+            // Android 5 exposes the default network's type, but not its Network handle.
+            val type = cm.activeNetworkInfo?.type ?: return null
+            cm.allNetworks.firstOrNull { network ->
+                cm.getNetworkInfo(network)?.let { it.type == type && it.isConnected } == true
+            }
+        } ?: return null
+        return cm.getLinkProperties(active)?.linkAddresses?.map { it.address }
             ?.filterIsInstance<Inet4Address>()?.firstOrNull { it.isSiteLocalAddress || it.isLinkLocalAddress }
     }
     private val poll = object : Runnable {
@@ -147,8 +155,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         home.alternate = useAlternate
         home.update(addr?.hostAddress, false, false, addr != null)
         if (addr == null) return
-        lock = applicationContext.getSystemService(WifiManager::class.java)
-            .createMulticastLock("BondCast").apply { acquire() }
+        // Wired TVs may omit the Wi-Fi service or reject multicast locks.
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            lock = wifi?.createMulticastLock("BondCast")?.apply { acquire() }
+        } catch (e: RuntimeException) {
+            Log.w("BondCast", "Wi-Fi multicast lock unavailable", e)
+        }
         val token = generation
         val surface = screen.holder.surface
         val uuid = id

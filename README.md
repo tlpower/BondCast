@@ -1,8 +1,8 @@
 # BondCast
 
-Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。目标为 1080p、30 帧。适用于 Android 8.0 及以上 ARM 32 位和 64 位设备。
+Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。目标为 1080p、30 帧。安装包同时包含 ARM 32 位和 64 位库。
 
-[下载 v0.1.4 APK](https://github.com/tlpower/BondCast/releases/download/v0.1.4/BondCast-0.1.4.apk) · [对应源码与依赖](https://github.com/tlpower/BondCast/releases/download/v0.1.4/BondCast-0.1.4-source.zip) · [发行说明与校验文件](https://github.com/tlpower/BondCast/releases/tag/v0.1.4)
+**v0.1.5 下载**　[GitHub 发行页](https://github.com/tlpower/BondCast/releases/tag/v0.1.5) · [Gitee 发行页](https://gitee.com/tlpower/bond-cast/releases/tag/v0.1.5) · [完整源码与依赖](https://github.com/tlpower/BondCast/releases/download/v0.1.5/BondCast-0.1.5-source.zip)
 
 **只在可信网络使用。** 没有账户、广告、云端中转或后台常驻。未设置投屏密码，同一局域网内的其他设备也可发起投屏。
 
@@ -10,11 +10,40 @@ Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iP
 
 ## 安装与使用
 
-1. 下载发行页中的 APK，通过 U 盘或电视文件管理器安装。如果已授权 ADB，也可以执行 `adb -s <电视序列号> install -r BondCast-0.1.4.apk`。
+请按电视的 Android 系统版本选包。厂商界面版本号与 Android 版本号可能不同。
+
+| 电视系统 | 安装包 | 下载 |
+| --- | --- | --- |
+| Android 6.0 及以上（API 23+） | 标准版 `BondCast-0.1.5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.5/BondCast-0.1.5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.5/BondCast-0.1.5.apk) |
+| Android 5.0 / 5.1（API 21 / 22） | 兼容版 `BondCast-0.1.5-android5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.5/BondCast-0.1.5-android5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.5/BondCast-0.1.5-android5.apk) |
+| Android 4.x 及以下 | 暂不支持 | — |
+
+Android 5 兼容版的有声视频和部分镜像内容可能无法播放，详见[测试范围](#015-测试范围)。
+
+1. 用 U 盘或电视文件管理器打开选好的 APK。若已授权 ADB，可执行 `adb -s <电视序列号> install -r <APK路径>`。
 2. 打开 BondCast，保持应用在前台。手机或电脑与电视接入同一个局域网，电视可以使用网线。
 3. 在手机或电脑选择 BondCast。若设备列表里没有它，检查电视左下角的网络地址和右上角的服务状态。
 
-v0.1.4 为首个公开签名版本。旧家庭测试版与公开版签名不同。迁移前请确认可以清除旧应用的数据，再卸载旧版安装公开版。后续同一证书签名的新版本可直接覆盖安装。
+v0.1.4 为首个公开签名版本。旧家庭测试版与公开版签名不同，不能直接互相覆盖。需要保留数据时，使用和旧版相同签名的升级包。卸载会清除应用数据。
+
+### 提示「解析错误」或「未安装应用」
+
+先核对系统版本、剩余空间、是否装过旧版，再用随包的 `SHA256SUMS` 校验文件。安装器只显示通用提示时，可在已连接并授权的电视上运行以下命令。最后一条会尝试安装并报告具体错误。反馈时只需提供系统版本、CPU 架构和错误码，隐去设备序列号。
+
+```sh
+adb -s <电视序列号> shell getprop ro.build.version.sdk
+adb -s <电视序列号> shell getprop ro.product.cpu.abilist
+adb -s <电视序列号> shell pm path home.bondcast
+adb -s <电视序列号> install -r <APK路径>
+```
+
+| 安装错误 | 处理方式 |
+| --- | --- |
+| `INSTALL_FAILED_OLDER_SDK` | 系统低于安装包的最低要求，按上表重新选包 |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 若提示签名不同，换用和旧版同一签名的安装包 |
+| `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 清理电视内部存储后重试 |
+| `INSTALL_FAILED_NO_MATCHING_ABIS` | 检查系统是否支持 `armeabi-v7a` 或 `arm64-v8a` |
+| `INSTALL_FAILED_USER_RESTRICTED` | 确认该来源是否获准安装，以及设备是否受管理策略限制 |
 
 ## 第一次试投
 
@@ -69,20 +98,31 @@ fi
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-未签名产物为 `app/build/outputs/apk/release/app-release-unsigned.apk`，可使用 Android SDK 的 apksigner 和自己的证书签名。直接测试可用 `./gradlew :app:assembleDebug`。签名文件和密码不属于源码包。发行页的 `BondCast-0.1.4-source.zip` 包含对应标签的工程、OpenSSL 源码和 `dependency-sources/` 下的运行时依赖源码。Gradle 仍需获取相应工具与构建依赖。
+从旧工程升级时需要重新运行对应的 crypto 脚本，以便在 `.build/android-21/` 重建两种架构的 libcrypto。构建后会得到两个独立的未签名 APK。
+
+- 标准版为 `app/build/outputs/apk/standard/release/app-standard-release-unsigned.apk`。
+- Android 5 兼容版为 `app/build/outputs/apk/legacy/release/app-legacy-release-unsigned.apk`。
+
+用 Android SDK 的 apksigner 和自己的证书签名。两个版本共用包名，需使用同一张证书才能相互覆盖。签名文件和密码不属于源码包。完整源码包包含工程、OpenSSL 源码和 `dependency-sources/` 下的运行时依赖源码。Gradle 仍需获取相应工具与构建依赖。
 
 - `UpnpTest` 覆盖描述文件、SOAP 响应、链接转义、输入限制和时间转换。
-- `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` 生成调试 APK 与独立的测试 APK。安装这两个包后执行 `adb -s <模拟器序列号> shell am instrument -w home.bondcast.test/home.bondcast.test.DecoderProbe`，用合成的 H.264 和 AAC-LC 片段检查镜像解码与视频帧输出。在 `-w` 后加 `-e mode noStart` 测试缺少启动通知，或加 `-e mode wire` 测试视频参数与首帧时间戳不同的 TCP 流，或加 `-e mode tv` 检查实际 Activity 待机页切换、同一条 TCP 连接的 1920×1080 → 540×1080 → 1920×1080 切换、141 帧解码输出、SurfaceView 彩条及移动色块的像素和断开恢复。后两项仅通过调试包构建的测试入口运行，不包含 iPhone 真机协商。测试素材不进入家庭版 APK。
+- `./gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest` 生成标准版调试 APK 与独立的测试 APK。将任务名中的 `Standard` 替换为 `Legacy` 可测试 Android 5 兼容版。安装这两个包后执行 `adb -s <模拟器序列号> shell am instrument -w home.bondcast.test/home.bondcast.test.DecoderProbe`，用合成的 H.264 和 AAC-LC 片段检查镜像解码与视频帧输出。在 `-w` 后加 `-e mode noStart` 测试缺少启动通知，或加 `-e mode wire` 测试视频参数与首帧时间戳不同的 TCP 流，或在 Android 7.0 以上加 `-e mode tv` 检查实际 Activity 待机页切换、同一条 TCP 连接的 1920×1080 → 540×1080 → 1920×1080 切换、141 帧解码输出、SurfaceView 彩条及移动色块的像素和断开恢复。后两项仅通过调试包构建的测试入口运行，不包含 iPhone 真机协商。测试素材不进入家庭版 APK。
 - 在专用模拟器打开应用，运行 `python3 tools/multi_client.py <模拟器序列号>` 检查并行查询、初步配对、会话互斥及断开交接。使用空媒体列表的测试会话，不模拟真实手机完整协商。
-- 模拟器前台打开应用后，运行 `python3 tools/discovery.py <模拟器序列号>` 检查本机 SSDP 和 mDNS 查询。运行 `python3 tools/smoke.py <模拟器序列号> <测试片路径>` 测试镜像参数、媒体播放、遥控暂停、跳转、恢复与断开。使用 20 秒以上、元数据位于文件开头的 MP4，测试服务器仅绑定本机回环地址。
-- 本机测试环境是 Android 15 ARM64 模拟器。已验证本机协议请求、合成片解码和 1080p 媒体播放。模拟器测试不覆盖家庭路由器跨设备组播、苹果真机握手、AAC-ELD 实际声音与同步、索尼固件和 32 位真机运行。
+- 在带有 `toybox nc` 的模拟器前台打开应用后，运行 `python3 tools/discovery.py <模拟器序列号>` 检查本机 SSDP 和 mDNS 查询。运行 `python3 tools/smoke.py <模拟器序列号> <测试片路径>` 测试镜像参数、媒体播放、遥控暂停、跳转、恢复与断开。使用 20 秒以上、元数据位于文件开头的 MP4，测试服务器仅绑定本机回环地址。
+
+### 0.1.5 测试范围
+
+- Android 5.0.2 ARM64 模拟器拒绝安装 0.1.4，返回 `INSTALL_FAILED_OLDER_SDK`。兼容版可安装、启动两个接收服务并打开许可页。无声 H.264 测试片可通过 DLNA 播放、暂停和跳转。带音轨的测试片停在首帧，模拟器的 H.264 解码器也未能解码镜像测试用的 High Profile 样片。
+- Android 10 ARM64 模拟器上，标准版通过全新安装、从公开版 0.1.4 覆盖升级、本机设备发现、DLNA 播放和镜像首帧测试。镜像横竖屏切换测试首段输入 30 帧，仅输出 28 帧，未通过逐帧检查。
+- 32 位和 64 位原生库均已对照各自最低 API 的 NDK 系统库核对必需符号。32 位 Android TV 6 模拟引擎在安装时退出，未取得安装结果。
+- 两个版本均未在微鲸、索尼等厂商固件上实测。模拟器不覆盖家庭路由器跨设备组播、苹果真机握手、AAC-ELD 实际声音与同步。
 
 ## 第三方代码
 
 - [UxPlay](https://github.com/FDH2/UxPlay/tree/248d3c270addc999dca151b765c7ba4868627d46) 的接收库位于 vendor/uxplay，包含 llhttp 与 playfair 等依赖。Android 适配修改了 mDNS 主机名、设备标识、镜像连接状态回调、视频参数保留、旋转声明、重复尺寸通知、短包处理与线程退出时的回收逻辑，JNI 入口在 app/src/main/cpp/bridge.c。未使用桌面渲染器。
 - [libplist](https://github.com/libimobiledevice/libplist/tree/978fe4205bd4380da2d2aa1ab7a766edfddd0f82) 的 C 源码和 libcnary 位于 vendor/plist。
 - [OpenSSL 3.5.10](https://github.com/openssl/openssl/tree/938b2b47eb2a7c2d12fd0f23aa14b560249883ca) 由 tools/crypto.sh 下载并校验提交，按两种 ABI 构建静态 libcrypto。
-- 播放使用 AndroidX Media3 1.9.2。原生组件许可证随包存放在 assets/licenses。依赖版本和来源见 [notices](notices/)。
+- 标准版播放使用 AndroidX Media3 1.9.2，Android 5 兼容版使用 1.8.1。原生组件许可证随包存放在 assets/licenses。依赖版本和来源见 [notices](notices/)。
 
 ## 许可
 

@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.graphics.SurfaceTexture
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Bundle
 import android.view.Surface
 import home.bondcast.Mirror
@@ -24,7 +25,11 @@ class DecoderProbe : Instrumentation() {
         start()
     }
     override fun onStart() {
-        val texture = SurfaceTexture(false)
+        if (mode == "tv" && Build.VERSION.SDK_INT < 24) {
+            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("decoder", "PixelCopy requires API 24") })
+            return
+        }
+        val texture = if (Build.VERSION.SDK_INT >= 26) SurfaceTexture(false) else SurfaceTexture(0)
         val surface = Surface(texture)
         val frame = CountDownLatch(1)
         val failure = AtomicReference<String>()
@@ -40,7 +45,7 @@ class DecoderProbe : Instrumentation() {
         var native = 0L
         var socket: java.net.Socket? = null
         val result = runCatching {
-            context.assets.openFd("probe.mp4").use { extractor.setDataSource(it) }
+            context.assets.openFd("probe.mp4").use { extractor.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             val video = (0 until extractor.trackCount).first {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "video/avc"
             }
@@ -120,7 +125,7 @@ class DecoderProbe : Instrumentation() {
     private fun burst(wire: MirrorWire, asset: String, base: Long) {
         val clip = MediaExtractor()
         try {
-            context.assets.openFd(asset).use { clip.setDataSource(it) }
+            context.assets.openFd(asset).use { clip.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             val video = (0 until clip.trackCount).first {
                 clip.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "video/avc"
             }
