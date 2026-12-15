@@ -15,3 +15,7 @@ for name in (b'_airplay',b'_raop'):
     result=query(packet,ip,5353)
     print('mDNS',name,len(result),'BondCast' if b'BondCast' in result else 'no reply')
     assert b"BondCast" in result
+    # Both TXT records must advertise mirroring without receiver-side rotation.
+    key = b'features' if name == b'_airplay' else b'ft'
+    flags = re.search(key + rb'=(0x[0-9a-fA-F]+),', result)
+    assert flags and int(flags[1], 16) & 0x180 == 0x80, (name, flags)

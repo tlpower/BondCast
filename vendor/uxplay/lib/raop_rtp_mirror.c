@@ -445,7 +445,9 @@ raop_rtp_mirror_thread(void *arg)
                 payload_out = (unsigned char*) malloc(payload_size + sps_pps_len);
                 if (!payload_out) {
                     logger_log(raop_rtp_mirror->logger, LOGGER_ERR,"raop_rtp_mirror: Memory allocation failed (payload_out)");
-                    exit(1);
+                    /* BondCast: a frame allocation failure ends only this stream. */
+                    conn_reset = true;
+                    break;
                 }
                 if (sps_pps_len) {
                     memcpy(payload_out, sps_pps, sps_pps_len);
@@ -893,7 +895,7 @@ raop_rtp_mirror_thread(void *arg)
             payload = NULL;
             memset(packet, 0, 128);
             readstart = 0;
-            if (unsupported_codec) {
+            if (unsupported_codec || conn_reset) {
                 break;
             }
         }

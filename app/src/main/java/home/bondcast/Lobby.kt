@@ -22,6 +22,8 @@ class Lobby(context: Context) : View(context) {
 
     var busy = true
     var alternate = false
+    var fullHd = false
+    val resolution get() = if (fullHd) "1080p" else "720p"
     var contact = 0
         set(value) { field = value; invalidate() }
     var mirrorStatus: String? = null
@@ -96,6 +98,8 @@ class Lobby(context: Context) : View(context) {
         val status = when {
             busy -> "正在启动"
             address == null -> "网络未连接"
+            mirrorStatus?.startsWith("A7 ") == true -> "镜像中断"
+            mirrorStatus?.startsWith("A6 ") == true -> "解码失败"
             mirrorStatus != null -> "镜像连接"
             air && dlna -> "等待投屏"
             air || dlna -> "部分可用"
@@ -120,7 +124,9 @@ class Lobby(context: Context) : View(context) {
         } else {
             label("屏幕镜像   /   " + progress.substringBefore(' '),84,371,26,mint,true)
             label(progress.substringAfter("  "),84,423,23,white)
-            label("按确定键可重置连接",84,482,21,muted)
+            val hint = if (BuildConfig.FLAVOR == "legacy" && fullHd)
+                "按下键恢复 720p，或按确定键重试" else "按确定键可重置连接"
+            label(hint,84,482,21,muted)
         }
         rect(891,456,22,50,4,0xff839bb6.toInt())
         rect(830,501,144,7,3,0xffb7cbdc.toInt())
@@ -142,12 +148,16 @@ class Lobby(context: Context) : View(context) {
                 else -> "N0  等待设备连接"
             }
             label(detail,84,560,20,if (contact == 4) amber else muted)
+            if (BuildConfig.FLAVOR == "legacy") {
+                label("上键  1080p",480,560,20,if (fullHd) mint else muted,fullHd)
+                label("下键  720p",620,560,20,if (!fullHd) mint else muted,!fullHd)
+            }
             label(if (alternate) "兼容模式   /   按右键返回标准模式" else
                 "连接不上？按右键切换兼容模式",858,560,20,mint)
         }
         rect(84,588,1112,1,0,0x333f658c)
         label(address ?: "未获取局域网地址",84,648,21,muted)
-        label("1080p   /   v${BuildConfig.VERSION_NAME}",322,648,21,muted)
+        label("$resolution   /   v${BuildConfig.VERSION_NAME}",322,648,21,muted)
         rect(553,612,251,54,12,0xff15334a.toInt())
         label("左键  关于与开源许可",575,648,21,mint,true)
         label("确定键  刷新      返回键  退出",901,648,21,muted)

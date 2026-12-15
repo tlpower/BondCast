@@ -29,16 +29,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
     private var ready = false
     private var generation = 0
     private var ip: Inet4Address? = null
-    private var mirror: Mirror? = null
+    private var mirror: MirrorSession? = null
     private var renderer: Renderer? = null
     private var mirroring = false
     private var alternate = false
+    private var pictureSize: String? = null
     private var media = ""
     private var stopped = false
     private var muted = false
     private var volume = 80
+    private val pref by lazy { getSharedPreferences("receiver", Context.MODE_PRIVATE) }
     private val id by lazy {
-        val pref = getSharedPreferences("receiver", Context.MODE_PRIVATE)
         pref.getString("id", null) ?: UUID.randomUUID().toString().also { pref.edit().putString("id", it).apply() }
     }
     companion object { private val network = Executors.newSingleThreadExecutor() }
@@ -52,6 +53,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         stage = FrameLayout(this)
         screen = SurfaceView(this).apply { holder.addCallback(this@MainActivity) }
         home = Lobby(this)
+        home.fullHd = BuildConfig.FLAVOR != "legacy" || pref.getBoolean("mirrorFullHd", false)
         stage.addView(screen, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         stage.addView(home, FrameLayout.LayoutParams(-1, -1))
         setContentView(stage)
@@ -137,6 +139,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         renderer = null
         ip = null
         mirroring = false
+        pictureSize = null
         home.busy = false
         home.mirrorStatus = null
         home.contact = 0
@@ -152,6 +155,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         val addr = address()
         ip = addr
         val useAlternate = alternate
+        val fullHd = home.fullHd
         home.alternate = useAlternate
         home.update(addr?.hostAddress, false, false, addr != null)
         if (addr == null) return
@@ -167,13 +171,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         val uuid = id
         val mac = ByteArray(6) { (UUID.fromString(uuid).leastSignificantBits ushr (it*8)).toByte() }
         mac[0] = if (useAlternate) 6 else 2
-        val apple = Mirror(surface, { running, error ->
+        val apple = createMirror(applicationContext, surface, MirrorEvents({ running, error ->
             ui.post {
                 if (token == generation) {
                     if (running && !mirroring) {
                         closeAbout()
                         endMedia()
                         mirroring = true
+                        pictureSize = null
                         home.visibility = View.VISIBLE
                     } else if (!running && mirroring) {
                         mirroring = false
@@ -184,7 +189,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                     if (error != null) message(error)
                 }
             }
-        }, { w,h -> ui.post { if (token == generation && mirroring) fit(w,h) } },
+        }, { w,h -> ui.post {
+            if (token == generation && mirroring) {
+                pictureSize = "$w × $h"
+                fit(w,h)
+            }
+        } },
         { status ->
             ui.post {
                 if (token == generation) {
@@ -194,10 +204,22 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
             }
         }, { stage ->
             ui.post { if (token == generation) home.contact = stage }
-        })
+        }))
         mirror = apple
+        var air: Boolean? = null
+        var rendererReady = false
+        fun updateServices() {
+            home.update(addr.hostAddress, air == true, renderer != null, air == null || !rendererReady)
+        }
         network.execute {
-            val air = runCatching { apple.open(mac, useAlternate) }.onFailure { Log.e("BondCast","Mirror",it) }.getOrDefault(false)
+            apple.open(mac, useAlternate, fullHd) { available ->
+                ui.post {
+                    if (token == generation) {
+                        air = available
+                        updateServices()
+                    }
+                }
+            }
             var dlna: Renderer? = null
             try {
                 dlna = Renderer(addr,"uuid:$uuid") { cmd ->
@@ -219,7 +241,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
             ui.post {
                 if (token == generation) {
                     renderer = dlna
-                    home.update(addr.hostAddress, air, dlna != null, false)
+                    rendererReady = true
+                    updateServices()
                 } else network.execute { dlna?.close() }
             }
         }
@@ -304,6 +327,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         message("无法播放，请检查视频地址、格式或投屏权限")
     }
     private fun message(text: String) = Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
+    private fun chooseResolution(fullHd: Boolean) {
+        if (home.busy || !foreground || !ready || fullHd == home.fullHd) return
+        if (mirroring && home.mirrorStatus == null) {
+            message("请先停止屏幕镜像，再切换分辨率")
+            return
+        }
+        home.fullHd = fullHd
+        pref.edit().putBoolean("mirrorFullHd", fullHd).apply()
+        // The sender reads /info at connection time. Keep the receiver identity
+        // and all Android 5 decoder safeguards when changing the requested size.
+        reconnect()
+        message("已选择 ${home.resolution}，请重新发起镜像")
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         about?.let { return if (it.key(keyCode, event.repeatCount)) true else super.onKeyDown(keyCode, event) }
         when (keyCode) {
@@ -311,7 +348,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                 if (event.repeatCount > 0) return true
                 if (media.isNotEmpty() && !stopped) {
                     if (player.playWhenReady) player.pause() else player.play()
-                } else if ((!mirroring || home.mirrorStatus != null) && !home.busy) reconnect()
+                } else if (mirroring && home.mirrorStatus == null) {
+                    pictureSize?.let { message("镜像输入  $it") }
+                } else if (!home.busy) reconnect()
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (BuildConfig.FLAVOR != "legacy" || media.isNotEmpty()) return super.onKeyDown(keyCode, event)
+                if (event.repeatCount == 0) chooseResolution(keyCode == KeyEvent.KEYCODE_DPAD_UP)
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> if (mirroring || media.isNotEmpty()) back()
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (media.isNotEmpty()) {

@@ -30,14 +30,17 @@ class AboutView(context: Context, private val close: () -> Unit) : View(context)
         Item("Apache 2.0", "OpenSSL、AndroidX、Kotlin 与 Guava", "OpenSSL"),
         Item("MIT 与其他声明", "llhttp、jsmn、time64 等", "additional")
     )
-    private val edition = if (BuildConfig.FLAVOR == "legacy") "Android 5 兼容版" else "标准版"
-    private val summary = """局域网投屏接收端   ·   $edition   ·   最高 1080p
+    private val edition = if (BuildConfig.FLAVOR == "legacy") "Android 5 兼容版   ·   镜像 720p / 1080p" else "标准版   ·   镜像 1080p"
+    private val sources = if ("-rc" in BuildConfig.VERSION_NAME)
+        "测试版对应源码见随附的 BondCast-${BuildConfig.VERSION_NAME}-source.zip"
+    else "github.com/tlpower/BondCast/releases/tag/v${BuildConfig.VERSION_NAME}"
+    private val summary = """局域网投屏接收端   ·   $edition
 
 © 2026 BondCast contributors
 本程序按 GNU GPL 第 3 版发布。你可以依照该许可使用、修改和再分发本程序。在适用法律允许的范围内，本程序不提供任何担保。许可全文可在左侧查阅。
 
 对应源码与安装包
-github.com/tlpower/BondCast/releases/tag/v${BuildConfig.VERSION_NAME}
+$sources
 
 仅在可信的家庭网络中使用。本版没有投屏密码。
 本项目为独立实现，未获得苹果官方认证。"""

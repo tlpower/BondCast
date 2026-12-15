@@ -9,12 +9,26 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
+internal interface MirrorSession : AutoCloseable {
+    fun open(id: ByteArray, alternate: Boolean, fullHd: Boolean, ready: (Boolean) -> Unit)
+}
+
+internal class MirrorEvents(
+    val state: (Boolean, String?) -> Unit,
+    val resize: (Int, Int) -> Unit,
+    val progress: (String?) -> Unit,
+    val contact: (Int) -> Unit
+) {
+    fun local(surface: Surface) = Mirror(surface, state, resize, progress, contact)
+}
+
 /** A single decoder thread owns all codec state. RTP callbacks never wait on the UI. */
 class Mirror(private val surface: Surface, private val state: (Boolean, String?) -> Unit,
              private val resize: (Int, Int) -> Unit,
              private val progress: (String?) -> Unit = {},
-             private val contact: (Int) -> Unit = {}) {
-    private external fun start(id: ByteArray, alternate: Boolean): Long
+             private val contact: (Int) -> Unit = {}) : MirrorSession {
+    private val legacy = BuildConfig.FLAVOR == "legacy"
+    private external fun start(id: ByteArray, alternate: Boolean, fullHd: Boolean): Long
     private external fun stop(handle: Long)
     private var handle = 0L
     private val thread = HandlerThread("MirrorDecoder").apply { start() }
@@ -57,13 +71,16 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
     private var videoClock = 0L
     private val info = MediaCodec.BufferInfo()
 
-    fun open(id: ByteArray, alternate: Boolean = false): Boolean {
-        System.loadLibrary("bondcast")
-        handle = start(id, alternate)
-        return handle != 0L
+    override fun open(id: ByteArray, alternate: Boolean, fullHd: Boolean, ready: (Boolean) -> Unit) {
+        val ok = runCatching {
+            System.loadLibrary("bondcast")
+            handle = start(id, alternate, fullHd)
+            handle != 0L
+        }.onFailure { Log.e("BondCast", "Mirror", it) }.getOrDefault(false)
+        ready(ok)
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         handler.post { clear(); thread.quitSafely() }
         if (handle != 0L) stop(handle)
@@ -145,16 +162,35 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
                         decode(type, data, pts, offset)
                     } else if (video == null) step("A3", "正在等待完整的视频参数和关键帧")
                 }
-                4, 8 -> if (active && data != null) decode(type, data, pts)
+                // Some Android 5 AAC codecs hang on release if AVC fails during startup.
+                // Do not allocate an audio decoder until a real picture is available.
+                4, 8 -> if (active && (!legacy || shown) && data != null) decode(type, data, pts)
             }
         }
         if (!queued) space?.release(units)
     }
 
+    private fun releaseDecoder(codec: MediaCodec?) {
+        try { codec?.release() }
+        catch (e: RuntimeException) { Log.w("BondCast", "Decoder release failed", e) }
+    }
+
     private fun resetVideo() {
-        video?.release()
+        val old = video
         video = null
         videoClock = 0
+        releaseDecoder(old)
+    }
+
+    private fun resetAudio() {
+        val old = audio
+        audio = null
+        val output = track
+        track = null
+        audioClock = 0
+        try { output?.release() }
+        catch (e: RuntimeException) { Log.w("BondCast", "Audio output release failed", e) }
+        releaseDecoder(old)
     }
 
     private val pump = object : Runnable {
@@ -179,11 +215,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
         outputFrames = 0
         announcedWidth = 0
         announcedHeight = 0
-        audio?.release()
-        track?.release()
-        audio = null
-        track = null
-        audioClock = 0
+        resetAudio()
         audioDisabled = false
         handler.removeCallbacks(timeout)
         phase = null
@@ -196,20 +228,16 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
     private fun disableAudio(e: Exception) {
         Log.w("BondCast", "Mirror audio unavailable", e)
         audioDisabled = true
-        audioClock = 0
-        audio?.release()
-        audio = null
-        track?.release()
-        track = null
         state(true, "当前电视无法解码镜像音频，继续显示画面")
+        resetAudio()
     }
 
     private fun fail(e: Exception) {
         Log.w("BondCast", "Mirror decoder", e)
-        clear()
         failed = true
         state(false, null)
         progress("A6  镜像解码失败，请按确定键刷新")
+        clear()
     }
 
     private fun decoder(format: MediaFormat, output: Surface?): MediaCodec {
@@ -225,16 +253,16 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
             codec.start()
             return codec
         } catch (e: Exception) {
-            codec.release()
+            releaseDecoder(codec)
             throw e
         }
     }
 
-    private fun videoCodec(): MediaCodec {
+    private fun videoCodec(firstFrameSize: Int): MediaCodec {
         video?.let { return it }
         val (sps,pps) = avc.parameters()
         val format = MediaFormat.createVideoFormat("video/avc", avc.width, avc.height).apply {
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4194304)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, if (legacy) maxOf(1048576, firstFrameSize) else 4194304)
             setByteBuffer("csd-0", ByteBuffer.wrap(sps))
             setByteBuffer("csd-1", ByteBuffer.wrap(pps))
         }
@@ -249,8 +277,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
 
     private fun audioCodec(type: Int): MediaCodec {
         if (type == audioType) audio?.let { return it }
-        audio?.release()
-        audio = null
+        resetAudio()
         audioType = type
         val asc = if (type == 8) byteArrayOf(-8, -24, 0x50, 0) else byteArrayOf(0x12, 0x10)
         return decoder(MediaFormat.createAudioFormat("audio/mp4a-latm", 44100, 2).apply {
@@ -262,7 +289,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
         try {
             val isVideo = type == 1
             if (!isVideo && audioDisabled) return
-            val codec = if (isVideo) videoCodec() else audioCodec(type)
+            val codec = if (isVideo) videoCodec(bytes.size - offset) else audioCodec(type)
             drain(codec, isVideo)
             val sync = isVideo && avc.key
             var index = codec.dequeueInputBuffer(3000)

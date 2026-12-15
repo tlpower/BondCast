@@ -112,7 +112,7 @@ JNIEXPORT void JNICALL Java_home_bondcast_Mirror_stop(JNIEnv *env, jobject self,
     free(r);
 }
 
-JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject self, jbyteArray id, jboolean alternate) {
+JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject self, jbyteArray id, jboolean alternate, jboolean full_hd) {
     Receiver *r = calloc(1, sizeof(*r));
     if (!r) return 0;
     (*env)->GetJavaVM(env, &r->vm);
@@ -134,10 +134,15 @@ JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject sel
     // Screen mirroring only. We do not implement standalone photo/slideshow routes.
     dnssd_set_airplay_features(r->dns, 1, 0);
     dnssd_set_airplay_features(r->dns, 5, 0);
-    dnssd_set_airplay_features(r->dns, 8, 1); // ScreenRotate
+    // ScreenRotate asks the receiver to orient the pixels. Our SurfaceView
+    // only scales decoded frames, so leave rotation to the sender. This bit
+    // drives both DNS-SD records and /info displays[0].rotation.
+    dnssd_set_airplay_features(r->dns, 8, 0);
     raop_callbacks_t cb = callbacks(r);
     r->server = raop_init(&cb);
     if (!r->server) goto fail;
+    raop_set_plist(r->server, "width", full_hd ? 1920 : 1280);
+    raop_set_plist(r->server, "height", full_hd ? 1080 : 720);
     raop_set_log_callback(r->server, log_line, NULL);
     raop_set_log_level(r->server, LOGGER_WARNING);
     if (raop_init2(r->server, 0, address, "")) {

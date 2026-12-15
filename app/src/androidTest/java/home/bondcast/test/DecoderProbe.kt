@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.view.Surface
+import home.bondcast.BuildConfig
 import home.bondcast.Mirror
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
@@ -25,10 +26,15 @@ class DecoderProbe : Instrumentation() {
         start()
     }
     override fun onStart() {
-        if (mode == "tv" && Build.VERSION.SDK_INT < 24) {
-            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("decoder", "PixelCopy requires API 24") })
+        val legacy = BuildConfig.FLAVOR == "legacy"
+        if (mode == "tv" && (legacy || Build.VERSION.SDK_INT < 24)) {
+            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("decoder", "TV pixel test requires the standard APK and API 24") })
             return
         }
+        val fullHd = legacy && mode == "fullHd"
+        val small = legacy && !fullHd && mode != "high"
+        val width = if (small) 1280 else 1920
+        val height = if (small) 720 else 1080
         val texture = if (Build.VERSION.SDK_INT >= 26) SurfaceTexture(false) else SurfaceTexture(0)
         val surface = Surface(texture)
         val frame = CountDownLatch(1)
@@ -40,12 +46,19 @@ class DecoderProbe : Instrumentation() {
             if (running) started.countDown()
             if (error != null) failure.set(error)
         },
-            { w,h -> if (w != 1920 || h != 1080) failure.set("Unexpected size $w x $h") })
+            { w,h -> if (w != width || h != height) failure.set("Unexpected size $w x $h") })
         val extractor = MediaExtractor()
         var native = 0L
         var socket: java.net.Socket? = null
         val result = runCatching {
-            context.assets.openFd("probe.mp4").use { extractor.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            val sample = when {
+                small -> "legacy.mp4"
+                fullHd -> "legacy1080.mp4"
+                else -> "probe.mp4"
+            }
+            context.assets.openFd(sample).use {
+                extractor.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+            }
             val video = (0 until extractor.trackCount).first {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "video/avc"
             }
@@ -53,18 +66,18 @@ class DecoderProbe : Instrumentation() {
             fun csd(key: String): ByteArray = fmt.getByteBuffer(key)!!.duplicate().let { ByteArray(it.remaining()).apply { it.get(this) } }
             val prefix = csd("csd-0") + csd("csd-1")
             for (i in 0 until extractor.trackCount) extractor.selectTrack(i)
-            val wire = if (mode == "wire" || tv != null) {
+            val wire = if (mode == "wire" || fullHd || tv != null) {
                 System.loadLibrary("bondcast")
                 val port = IntArray(1)
                 native = openStream(mirror, port)
                 check(port[0] > 0)
                 tv?.connecting()
                 socket = java.net.Socket("127.0.0.1",port[0])
-                MirrorWire(socket.getOutputStream()).apply { config(csd("csd-0"),csd("csd-1")) }
+                MirrorWire(socket.getOutputStream()).apply { config(csd("csd-0"),csd("csd-1"),width,height) }
             } else {
                 if (mode != "noStart") {
                     mirror.packet(3,null,0)
-                    mirror.packet(2,null,(1920L shl 16) or 1080)
+                    mirror.packet(2,null,(width.toLong() shl 16) or height.toLong())
                 }
                 null
             }
@@ -119,7 +132,7 @@ class DecoderProbe : Instrumentation() {
         surface.release()
         texture.release()
         finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
-            Bundle().apply { putString("decoder",result.exceptionOrNull()?.stackTraceToString() ?: "$mode 1080p OK") })
+            Bundle().apply { putString("decoder",result.exceptionOrNull()?.stackTraceToString() ?: "$mode ${height}p OK") })
     }
 
     private fun burst(wire: MirrorWire, asset: String, base: Long) {
