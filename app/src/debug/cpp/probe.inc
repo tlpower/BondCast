@@ -12,6 +12,7 @@ JNIEXPORT jlong JNICALL Java_home_bondcast_test_DecoderProbe_openStream(
         JNIEnv *env, jobject self, jobject target, jintArray portOut) {
     Probe *p = calloc(1, sizeof(*p));
     Receiver *r = &p->sink;
+    r->hevc = 1; // Permit synthetic hvc1 configuration records on the loopback probe.
     (*env)->GetJavaVM(env, &r->vm);
     r->sink = (*env)->NewGlobalRef(env, target);
     r->receive = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, target), "packet", "(I[BJ)V");

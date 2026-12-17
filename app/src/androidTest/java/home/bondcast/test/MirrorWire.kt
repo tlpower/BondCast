@@ -33,6 +33,28 @@ class MirrorWire(private val out: OutputStream) {
         packet(0x01160001,1L shl 32,avc.array(),width,height)
     }
 
+    /** The synthetic stream has one VCL NAL per picture after VPS, SPS, PPS. */
+    fun hevc(bytes: ByteArray, width: Int, height: Int) {
+        val buffer = ByteBuffer.wrap(bytes)
+        val starts = (0..bytes.size-5).filter { buffer.getInt(it) == 1 } + bytes.size
+        val units = starts.zipWithNext { a, b -> bytes.copyOfRange(a, b) }
+        check(units.size == 9)
+        val config = ByteBuffer.allocate(1024)
+        config.putInt(0).putInt(0x68766331) // hvc1
+        config.position(0x75)
+        for (i in 0..2) {
+            val nal = units[i]
+            check((nal[4].toInt() ushr 1) and 63 == 32 + i)
+            config.put((0xa0 + i).toByte()).putShort(1).putShort((nal.size - 4).toShort())
+            config.put(nal, 4, nal.size - 4)
+        }
+        packet(0x011e0001, 1L shl 32, config.array().copyOf(config.position()), width, height)
+        units.drop(3).forEachIndexed { i, nal ->
+            video(nal, i * 1_000_000L / 30)
+            Thread.sleep(33)
+        }
+    }
+
     fun video(bytes: ByteArray, pts: Long) {
         val buffer = ByteBuffer.wrap(bytes)
         var i = 0

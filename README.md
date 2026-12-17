@@ -1,8 +1,8 @@
 # BondCast
 
-Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。标准版镜像目标为 1080p、30 帧，Android 5 兼容版默认 720p。安装包同时包含 ARM 32 位和 64 位库。
+Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。标准版默认请求 2K（2560×1440）、60 帧/秒，Android 5 兼容版默认 720p、30 帧。安装包同时包含 ARM 32 位和 64 位库。
 
-**v0.1.6 下载**　[GitHub 发行页](https://github.com/tlpower/BondCast/releases/tag/v0.1.6) · [Gitee 发行页](https://gitee.com/tlpower/bond-cast/releases/tag/v0.1.6) · [完整源码与依赖](https://github.com/tlpower/BondCast/releases/download/v0.1.6/BondCast-0.1.6-source.zip)
+**v0.1.7 下载**　[GitHub 发行页](https://github.com/tlpower/BondCast/releases/tag/v0.1.7) · [Gitee 发行页](https://gitee.com/tlpower/bond-cast/releases/tag/v0.1.7) · [完整源码与依赖](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7-source.zip)
 
 **只在可信网络使用。** 没有账户、广告、云端中转或后台常驻。未设置投屏密码，同一局域网内的其他设备也可发起投屏。
 
@@ -14,8 +14,8 @@ Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iP
 
 | 电视系统 | 安装包 | 下载 |
 | --- | --- | --- |
-| Android 6.0 及以上（API 23+） | 标准版 `BondCast-0.1.6.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.6/BondCast-0.1.6.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.6/BondCast-0.1.6.apk) |
-| Android 5.0 / 5.1（API 21 / 22） | 兼容版 `BondCast-0.1.6-android5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.6/BondCast-0.1.6-android5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.6/BondCast-0.1.6-android5.apk) |
+| Android 6.0 及以上（API 23+） | 标准版 `BondCast-0.1.7.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.7/BondCast-0.1.7.apk) |
+| Android 5.0 / 5.1（API 21 / 22） | 兼容版 `BondCast-0.1.7-android5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7-android5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.7/BondCast-0.1.7-android5.apk) |
 | Android 4.x 及以下 | 暂不支持 | — |
 
 Android 5 兼容版的有声视频和部分镜像内容可能无法播放，详见[测试范围](#016-测试范围)。
@@ -47,11 +47,20 @@ adb -s <电视序列号> install -r <APK路径>
 
 ## 第一次试投
 
-- **iPhone / iPad / Mac**　在控制中心点「屏幕镜像」，选择 BondCast。建议先投桌面，旋转手机，再播放一段自己拍的有声短片，确认方向、画面和声音。目标为 H.264、最高 1920×1080、30 帧每秒，实际画质取决于发送设备和网络。苹果镜像属于实验功能，未验证具体 iOS 和 macOS 版本，不支持单独的 AirPlay 音乐接收、DRM 解密或完整 AirPlay 2 功能。
+- **iPhone / iPad / Mac**　在控制中心点「屏幕镜像」，选择 BondCast。建议先投桌面，旋转手机，再播放一段自己拍的有声短片，确认方向、画面和声音。实际画质和帧率取决于发送设备、内容、电视解码能力和网络。苹果镜像属于实验功能，未验证具体 iOS 和 macOS 版本，不支持单独的 AirPlay 音乐接收、DRM 解密或完整 AirPlay 2 功能。
 - **安卓手机或其他设备**　在支持 DLNA 的视频 App 内点击「投屏」或 TV 图标，选择 BondCast。播放器支持可直接访问的 HTTP(S) MP4、HLS 等媒体。电视自行拉取视频，播放互联网内容需要联网。受限链接、登录凭证、应用白名单或 DRM 可能导致看不到设备、黑屏或无法播放。没有实现安卓系统级整屏镜像、Miracast 或 Chromecast。
 - **电视遥控器**　待机页按确定刷新接收服务，镜像时按确定查看输入尺寸。DLNA 播放时按确定暂停或继续，左右键快退或快进 10 秒。播放或镜像时按返回断开，在待机页再按返回退出。切到电视主界面也会停止接收。
 
-### 镜像方向和分辨率
+### 标准版 0.1.7 的镜像画质
+
+首次安装或没有保存过画质时，默认请求 **2K（2560×1440）、60 帧/秒**。覆盖升级会保留已保存的分辨率和帧率。请停止镜像，等电视显示「等待投屏」后操作遥控器。选择会自动保存，重新发起镜像后生效。按左键可在「关于」页查看当前设置。
+
+- **上键**按 60 → 120（实验）→ 30 → 60 帧/秒循环切换。**下键**按 2K（1440p）→ 4K（2160p，实验）→ 1080p → 2K 循环切换。两项可独立设置。
+- 选择 120 帧后，接收端会声明 120 帧上限并在镜像时向 Android 请求高刷新率。手机仍可降低发送帧率，系统也可能保持原来的刷新率。应用不做插帧。
+- 连续滚动手机页面几秒，按电视遥控器**确定键**查看输入尺寸、最近一秒的输入和解码帧数，以及系统报告的刷新率。解码统计的是提交给显示缓冲区的帧数，最终显示帧数还受系统调度和屏幕刷新率影响。对比各档时请使用同一段动态内容，静止画面可能只有几帧。
+- 2K 和 4K 会额外声明 H.265（HEVC）支持，保留 H.264 接收。建议使用有线网络。若卡顿，先试 30 帧。若电视解码失败，按下键退回 1080p 再重新连接。切换设置不影响 DLNA。
+
+### 镜像方向和 Android 5 分辨率
 
 升级后先停止旧镜像，再重新选择 BondCast，让发送端重新读取旋转设置。用 iPad 桌面测试时，分别向左、向右转为横屏，再转回竖屏。电视上的状态栏应始终在上方，Dock 应始终在下方。若仍侧转，停止镜像后可在待机页按右键，选择 BondCast TV 重试。
 
@@ -65,7 +74,7 @@ Android 5 兼容版默认 720p。在电视待机页按遥控器**上键选择 10
 
 ## 连接诊断
 
-若 iPhone 能看到 BondCast 却一直显示「正在连接」，先停止其他手机的镜像，再在电视待机页按遥控器**右方向键**。等屏幕显示 **BondCast TV**，在 iPhone 上重新打开屏幕镜像列表并选择这个新名字。兼容模式使用独立的接收标识，只通过 IPv4 广播镜像服务。DLNA 名称仍为 BondCast。再按右键可回到标准模式。退出应用后重新打开默认使用标准模式。
+若 iPhone 能看到 BondCast 却一直显示「正在连接」，先停止其他手机的镜像，再在电视待机页按遥控器**右方向键**。等屏幕显示 **BondCast TV**，在 iPhone 上重新打开屏幕镜像列表并选择这个新名字。兼容模式使用独立的接收标识，只通过 IPv4 广播镜像服务。DLNA 名称仍为 BondCast。再按右键可回到标准模式。两种模式都会自动保存，下次启动沿用上次的选择。
 
 待机页左下角显示最近一次访问的 N 码，其他设备的自动查询也可能更新它。可按确定刷新后只用待测手机重试。进入镜像协商后显示 A 码。若超过 8 秒还没画面，记录电视停留的状态码和提示。按确定键可刷新连接，手机停止镜像后重新选择 BondCast。
 
@@ -116,6 +125,16 @@ fi
 - `./gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest` 生成标准版调试 APK 与独立的测试 APK。将任务名中的 `Standard` 替换为 `Legacy` 可测试 Android 5 兼容版。安装这两个包后执行 `adb -s <模拟器序列号> shell am instrument -w home.bondcast.test/home.bondcast.test.DecoderProbe`，用合成的 H.264 和 AAC-LC 片段检查镜像解码与视频帧输出。在 `-w` 后加 `-e mode noStart` 测试缺少启动通知，或加 `-e mode wire` 测试视频参数与首帧时间戳不同的 TCP 流，或在 Android 7.0 以上加 `-e mode tv` 检查实际 Activity 待机页切换、同一条 TCP 连接的 1920×1080 → 540×1080 → 1920×1080 切换、141 帧解码输出、SurfaceView 彩条及移动色块的像素和断开恢复。后两项仅通过调试包构建的测试入口运行，不包含 iPhone 真机协商。测试素材不进入发行版 APK。
 - 在专用模拟器打开应用，运行 `python3 tools/multi_client.py <模拟器序列号>` 检查并行查询、初步配对、会话互斥及断开交接。使用空媒体列表的测试会话，不模拟真实手机完整协商。
 - 在带有 `toybox nc` 的模拟器前台打开应用后，运行 `python3 tools/discovery.py <模拟器序列号>` 检查本机 SSDP 和 mDNS 查询。运行 `python3 tools/smoke.py <模拟器序列号> <测试片路径>` 测试镜像参数、媒体播放、遥控暂停、跳转、恢复与断开。使用 20 秒以上、元数据位于文件开头的 MP4，测试服务器仅绑定本机回环地址。
+
+### 0.1.7 设置与高帧率测试
+
+- 在专用模拟器安装标准版，确认待机页显示 2K、60 帧/秒。用上下键更改画质，用右键切换发现模式。退出重开后核对待机页、设备名和镜像服务 `/info` 的分辨率及帧率。覆盖安装时保留数据，确认旧设置仍生效。
+- 标准版调试包的 DecoderProbe 支持 `-e mode fps120`，通过回环镜像连接在两秒内发送 240 个 1080p H.264 视频帧，检查输入和解码速率、输出总帧数与首帧。用 `-e mode fps` 对比 60 帧档。该测试使用合成输入，苹果设备发送帧率和电视实际显示效果需在真机验证。
+
+### 0.1.7-rc2 测试范围
+
+- 标准版调试包的 DecoderProbe 新增三种模式。用 `-e mode fps` 以 60 帧/秒发送 120 个 1080p H.264 视频帧并检查输入速率和解码输出。用 `-e mode qhd` 和 `-e mode uhd` 通过回环镜像通道分别发送 1440p 和 2160p 的 H.265 测试片，每片 6 帧，检查尺寸、首帧及输出帧数。
+- 以上短片在 Android 15 ARM64 模拟器通过。未覆盖苹果设备真机协商、电视实际显示刷新率或 4K 持续播放性能。
 
 ### 0.1.6 测试范围
 

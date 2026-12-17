@@ -52,7 +52,7 @@ private class RemoteMirror(
         true
     })
 
-    override fun open(id: ByteArray, alternate: Boolean, fullHd: Boolean, ready: (Boolean) -> Unit) {
+    override fun open(id: ByteArray, alternate: Boolean, mode: MirrorMode, ready: (Boolean) -> Unit) {
         main.post {
             availability = ready
             request = Message.obtain(null, OPEN).apply {
@@ -61,7 +61,7 @@ private class RemoteMirror(
                     putParcelable("surface", surface)
                     putByteArray("id", id)
                     putBoolean("alternate", alternate)
-                    putBoolean("fullHd", fullHd)
+                    putBoolean("fullHd", mode.height == 1080)
                 }
             }
             bound = try {
@@ -140,7 +140,7 @@ class MirrorService : Service() {
             { status -> send(PROGRESS, text = status) },
             { stage -> send(CONTACT, stage) }
         ).also { receiver ->
-            receiver.open(id, msg.data.getBoolean("alternate"), msg.data.getBoolean("fullHd")) {
+            receiver.open(id, msg.data.getBoolean("alternate"), MirrorMode.legacy(msg.data.getBoolean("fullHd"))) {
                 send(READY, if (it) 1 else 0)
             }
         }

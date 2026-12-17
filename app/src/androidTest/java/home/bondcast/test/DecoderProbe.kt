@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.Surface
 import home.bondcast.BuildConfig
 import home.bondcast.Mirror
+import home.bondcast.MirrorMode
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -32,9 +33,19 @@ class DecoderProbe : Instrumentation() {
             return
         }
         val fullHd = legacy && mode == "fullHd"
+        val testFps = when (mode) {
+            "fps" -> 60
+            "fps120" -> 120
+            else -> 0
+        }
         val small = legacy && !fullHd && mode != "high"
-        val width = if (small) 1280 else 1920
-        val height = if (small) 720 else 1080
+        val height = when {
+            small -> 720
+            !legacy && mode == "qhd" -> 1440
+            !legacy && mode == "uhd" -> 2160
+            else -> 1080
+        }
+        val width = height * 16 / 9
         val texture = if (Build.VERSION.SDK_INT >= 26) SurfaceTexture(false) else SurfaceTexture(0)
         val surface = Surface(texture)
         val frame = CountDownLatch(1)
@@ -46,11 +57,38 @@ class DecoderProbe : Instrumentation() {
             if (running) started.countDown()
             if (error != null) failure.set(error)
         },
-            { w,h -> if (w != width || h != height) failure.set("Unexpected size $w x $h") })
+            { w,h -> if (w != width || h != height) failure.set("Unexpected size $w x $h") },
+            initialMode = MirrorMode(height, if (testFps > 0) testFps else 30))
         val extractor = MediaExtractor()
         var native = 0L
         var socket: java.net.Socket? = null
+        fun connect(): MirrorWire {
+            System.loadLibrary("bondcast")
+            val port = IntArray(1)
+            native = openStream(mirror, port)
+            check(port[0] > 0)
+            tv?.connecting()
+            val connection = java.net.Socket("127.0.0.1", port[0])
+            socket = connection
+            return MirrorWire(connection.getOutputStream())
+        }
+        fun expectFrames(count: Int) {
+            val field = Mirror::class.java.getDeclaredField("outputFrames").apply { isAccessible = true }
+            repeat(120) {
+                if (field.getInt(mirror) == count) return
+                Thread.sleep(50)
+            }
+            error("Expected $count video outputs, got ${field.getInt(mirror)}")
+        }
         val result = runCatching {
+            if (height > 1080) {
+                val bytes = context.assets.open("$height.hevc").use { it.readBytes() }
+                connect().hevc(bytes, width, height)
+                expectFrames(6)
+                check(frame.await(3, TimeUnit.SECONDS)) { "No HEVC frame" }
+                check(failure.get() == null) { failure.get() }
+                return@runCatching
+            }
             val sample = when {
                 small -> "legacy.mp4"
                 fullHd -> "legacy1080.mp4"
@@ -66,14 +104,8 @@ class DecoderProbe : Instrumentation() {
             fun csd(key: String): ByteArray = fmt.getByteBuffer(key)!!.duplicate().let { ByteArray(it.remaining()).apply { it.get(this) } }
             val prefix = csd("csd-0") + csd("csd-1")
             for (i in 0 until extractor.trackCount) extractor.selectTrack(i)
-            val wire = if (mode == "wire" || fullHd || tv != null) {
-                System.loadLibrary("bondcast")
-                val port = IntArray(1)
-                native = openStream(mirror, port)
-                check(port[0] > 0)
-                tv?.connecting()
-                socket = java.net.Socket("127.0.0.1",port[0])
-                MirrorWire(socket.getOutputStream()).apply { config(csd("csd-0"),csd("csd-1"),width,height) }
+            val wire = if (mode == "wire" || testFps > 0 || fullHd || tv != null) {
+                connect().apply { config(csd("csd-0"), csd("csd-1"), width, height) }
             } else {
                 if (mode != "noStart") {
                     mirror.packet(3,null,0)
@@ -82,6 +114,33 @@ class DecoderProbe : Instrumentation() {
                 null
             }
             val buffer = ByteBuffer.allocate(262144)
+            if (testFps > 0) {
+                val frames = mutableListOf<ByteArray>()
+                do {
+                    if (extractor.sampleTrackIndex != video) continue
+                    buffer.clear()
+                    val len = extractor.readSampleData(buffer, 0)
+                    frames.add(ByteArray(len).apply { buffer.get(this) })
+                } while (extractor.advance())
+                val start = System.nanoTime()
+                repeat(2 * testFps) { i ->
+                    val pts = i * 1_000_000L / testFps
+                    val delay = (pts * 1000 + start - System.nanoTime()) / 1_000_000
+                    if (delay > 0) Thread.sleep(delay)
+                    checkNotNull(wire).video(frames[i % frames.size].copyOf(), pts)
+                }
+                val fps = mirror.inputFps()
+                val decoded = mirror.decodedFps()
+                val margin = testFps / 12
+                val range = (testFps - margin)..(testFps + margin)
+                android.util.Log.i("BondCast", "Target $testFps fps, input $fps, decoded $decoded")
+                check(fps != null && fps in range) { "Measured $fps input fps" }
+                check(decoded != null && decoded in range) { "Measured $decoded decoded fps" }
+                expectFrames(2 * testFps)
+                check(frame.await(3, TimeUnit.SECONDS)) { "No video frame" }
+                check(failure.get() == null) { failure.get() }
+                return@runCatching
+            }
             val start = System.nanoTime()
             do {
                 buffer.clear()
@@ -98,14 +157,6 @@ class DecoderProbe : Instrumentation() {
                 } else if (wire == null) mirror.packet(4,bytes,pts)
             } while (extractor.advance())
             if (tv != null) {
-                fun expectFrames(count: Int) {
-                    val field = Mirror::class.java.getDeclaredField("outputFrames").apply { isAccessible = true }
-                    repeat(120) {
-                        if (field.getInt(mirror) == count) return
-                        Thread.sleep(50)
-                    }
-                    error("Expected $count AVC outputs, got ${field.getInt(mirror)}")
-                }
                 expectFrames(30)
                 tv.verifyPicture()
                 // A single connection, no pacing on either burst. Each section

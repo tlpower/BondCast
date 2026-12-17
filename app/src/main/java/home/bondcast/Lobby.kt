@@ -22,8 +22,8 @@ class Lobby(context: Context) : View(context) {
 
     var busy = true
     var alternate = false
-    var fullHd = false
-    val resolution get() = if (fullHd) "1080p" else "720p"
+    var mode = MirrorMode()
+    private val fullHd get() = mode.height == 1080
     var contact = 0
         set(value) { field = value; invalidate() }
     var mirrorStatus: String? = null
@@ -124,8 +124,12 @@ class Lobby(context: Context) : View(context) {
         } else {
             label("屏幕镜像   /   " + progress.substringBefore(' '),84,371,26,mint,true)
             label(progress.substringAfter("  "),84,423,23,white)
-            val hint = if (BuildConfig.FLAVOR == "legacy" && fullHd)
-                "按下键恢复 720p，或按确定键重试" else "按确定键可重置连接"
+            val hint = when {
+                BuildConfig.FLAVOR == "legacy" && fullHd -> "按下键恢复 720p，或按确定键重试"
+                mode.highResolution -> "按下键恢复 1080p，或按确定键重试"
+                mode.highFrameRate -> "按上键降低帧率，或按确定键重试"
+                else -> "按确定键可重置连接"
+            }
             label(hint,84,482,21,muted)
         }
         rect(891,456,22,50,4,0xff839bb6.toInt())
@@ -151,13 +155,18 @@ class Lobby(context: Context) : View(context) {
             if (BuildConfig.FLAVOR == "legacy") {
                 label("上键  1080p",480,560,20,if (fullHd) mint else muted,fullHd)
                 label("下键  720p",620,560,20,if (!fullHd) mint else muted,!fullHd)
+            } else {
+                if (mode.highFrameRate) label("上键  120 帧（实验）",374,560,20,amber,true)
+                else label("上键切换  ${mode.fps} 帧/秒",374,560,20,mint,true)
+                val extra = if (mode.experimentalResolution) "（实验）" else ""
+                label("下键切换  ${mode.resolution}$extra",568,560,20,if (mode.experimentalResolution) amber else mint,true)
             }
             label(if (alternate) "兼容模式   /   按右键返回标准模式" else
                 "连接不上？按右键切换兼容模式",858,560,20,mint)
         }
         rect(84,588,1112,1,0,0x333f658c)
         label(address ?: "未获取局域网地址",84,648,21,muted)
-        label("$resolution   /   v${BuildConfig.VERSION_NAME}",322,648,21,muted)
+        label("${mode.resolution}  /  v${BuildConfig.VERSION_NAME}",302,648,21,muted)
         rect(553,612,251,54,12,0xff15334a.toInt())
         label("左键  关于与开源许可",575,648,21,mint,true)
         label("确定键  刷新      返回键  退出",901,648,21,muted)

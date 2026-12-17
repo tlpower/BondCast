@@ -15,6 +15,7 @@ typedef struct {
     jmethodID receive;
     dnssd_t *dns;
     raop_t *server;
+    int hevc;
 } Receiver;
 
 // Native RTP threads deliver many packets. Attach once, then detach at thread
@@ -31,8 +32,8 @@ static void create_key(void) {
 }
 
 static void deliver(Receiver *r, int type, const unsigned char *bytes, int len, int64_t pts) {
-    if (len < 0 || len > 4194304) {
-        if (type != 1) return;
+    if (len < 0 || len > (type == 10 ? 8388608 : 4194304)) {
+        if (type != 1 && type != 10) return;
         len = 0; // signal a discontinuity instead of silently losing a reference
     }
     JNIEnv *env = NULL;
@@ -60,8 +61,7 @@ static void deliver(Receiver *r, int type, const unsigned char *bytes, int len, 
 }
 
 static void video(void *ctx, raop_ntp_t *ntp, video_decode_struct *frame) {
-    if (!frame->is_h265)
-        deliver(ctx, 1, frame->data, frame->data_len, frame->ntp_time_remote / 1000);
+    deliver(ctx, frame->is_h265 ? 10 : 1, frame->data, frame->data_len, frame->ntp_time_remote / 1000);
 }
 static void audio(void *ctx, raop_ntp_t *ntp, audio_decode_struct *frame) {
     if (frame->ct == 8 || frame->ct == 4)
@@ -69,7 +69,7 @@ static void audio(void *ctx, raop_ntp_t *ntp, audio_decode_struct *frame) {
 }
 static int format(void *ctx, video_codec_t codec, unsigned short sw, unsigned short sh,
                   unsigned short x, unsigned short y, unsigned short w, unsigned short h) {
-    if (codec != VIDEO_CODEC_H264) return -1;
+    if (codec != VIDEO_CODEC_H264 && !(codec == VIDEO_CODEC_H265 && ((Receiver *)ctx)->hevc)) return -1;
     deliver(ctx, 2, NULL, 0, ((int64_t)w << 16) | h);
     return 0;
 }
@@ -112,7 +112,9 @@ JNIEXPORT void JNICALL Java_home_bondcast_Mirror_stop(JNIEnv *env, jobject self,
     free(r);
 }
 
-JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject self, jbyteArray id, jboolean alternate, jboolean full_hd) {
+JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject self, jbyteArray id, jboolean alternate, jint height, jint fps) {
+    if (height != 720 && height != 1080 && height != 1440 && height != 2160) return 0;
+    if (fps != 30 && fps != 60 && fps != 120) return 0;
     Receiver *r = calloc(1, sizeof(*r));
     if (!r) return 0;
     (*env)->GetJavaVM(env, &r->vm);
@@ -138,11 +140,17 @@ JNIEXPORT jlong JNICALL Java_home_bondcast_Mirror_start(JNIEnv *env, jobject sel
     // only scales decoded frames, so leave rotation to the sender. This bit
     // drives both DNS-SD records and /info displays[0].rotation.
     dnssd_set_airplay_features(r->dns, 8, 0);
+    // Announce ScreenMultiCodec for 1440p and 4K, keeping 1080p as the AVC fallback.
+    r->hevc = height > 1080;
+    dnssd_set_airplay_features(r->dns, 42, r->hevc);
     raop_callbacks_t cb = callbacks(r);
     r->server = raop_init(&cb);
     if (!r->server) goto fail;
-    raop_set_plist(r->server, "width", full_hd ? 1920 : 1280);
-    raop_set_plist(r->server, "height", full_hd ? 1080 : 720);
+    raop_set_plist(r->server, "width", height * 16 / 9);
+    raop_set_plist(r->server, "height", height);
+    raop_set_plist(r->server, "maxFPS", fps);
+    // /info describes the virtual display. Preserve the 60 Hz timing for 30/60 fps.
+    raop_set_plist(r->server, "refreshRate", fps == 120 ? 120 : 60);
     raop_set_log_callback(r->server, log_line, NULL);
     raop_set_log_level(r->server, LOGGER_WARNING);
     if (raop_init2(r->server, 0, address, "")) {

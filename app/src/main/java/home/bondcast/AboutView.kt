@@ -11,7 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /** A local, remote-first reader. Opening it leaves the receiver and its Surface alive. */
-class AboutView(context: Context, private val close: () -> Unit) : View(context) {
+class AboutView(context: Context, mode: MirrorMode, private val close: () -> Unit) : View(context) {
     private val mint = 0xff66eed4.toInt()
     private val white = 0xfff5faff.toInt()
     private val muted = 0xffa6bdd2.toInt()
@@ -30,11 +30,11 @@ class AboutView(context: Context, private val close: () -> Unit) : View(context)
         Item("Apache 2.0", "OpenSSL、AndroidX、Kotlin 与 Guava", "OpenSSL"),
         Item("MIT 与其他声明", "llhttp、jsmn、time64 等", "additional")
     )
-    private val edition = if (BuildConfig.FLAVOR == "legacy") "Android 5 兼容版   ·   镜像 720p / 1080p" else "标准版   ·   镜像 1080p"
+    private val edition = if (BuildConfig.FLAVOR == "legacy") "Android 5 兼容版" else "标准版"
     private val sources = if ("-rc" in BuildConfig.VERSION_NAME)
         "测试版对应源码见随附的 BondCast-${BuildConfig.VERSION_NAME}-source.zip"
     else "github.com/tlpower/BondCast/releases/tag/v${BuildConfig.VERSION_NAME}"
-    private val summary = """局域网投屏接收端   ·   $edition
+    private val summary = """$edition   ·   镜像设置   ${mode.resolution}   /   ${mode.fps} 帧/秒
 
 © 2026 BondCast contributors
 本程序按 GNU GPL 第 3 版发布。你可以依照该许可使用、修改和再分发本程序。在适用法律允许的范围内，本程序不提供任何担保。许可全文可在左侧查阅。

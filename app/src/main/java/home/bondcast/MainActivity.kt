@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.net.Inet4Address
 import java.util.UUID
 import java.util.concurrent.*
+import kotlin.math.roundToInt
 
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
@@ -32,7 +33,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
     private var mirror: MirrorSession? = null
     private var renderer: Renderer? = null
     private var mirroring = false
-    private var alternate = false
+    private var highRefreshRequested = false
     private var pictureSize: String? = null
     private var media = ""
     private var stopped = false
@@ -53,7 +54,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         stage = FrameLayout(this)
         screen = SurfaceView(this).apply { holder.addCallback(this@MainActivity) }
         home = Lobby(this)
-        home.fullHd = BuildConfig.FLAVOR != "legacy" || pref.getBoolean("mirrorFullHd", false)
+        home.alternate = pref.getBoolean("mirrorAlternate", false)
+        home.mode = if (BuildConfig.FLAVOR == "legacy") {
+            MirrorMode.legacy(pref.getBoolean("mirrorFullHd", false))
+        } else MirrorMode.standard(
+            pref.getInt("mirrorHeight", MirrorMode.DEFAULT_HEIGHT),
+            pref.getInt("mirrorFps", MirrorMode.DEFAULT_FPS)
+        )
         stage.addView(screen, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         stage.addView(home, FrameLayout.LayoutParams(-1, -1))
         setContentView(stage)
@@ -82,7 +89,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
     }
     private fun openAbout() {
         if (about != null || mirroring || media.isNotEmpty()) return
-        about = AboutView(this, ::closeAbout).also { stage.addView(it, FrameLayout.LayoutParams(-1,-1)) }
+        about = AboutView(this, home.mode, ::closeAbout).also { stage.addView(it, FrameLayout.LayoutParams(-1,-1)) }
     }
     private fun back() {
         about?.let { it.back(); return }
@@ -131,8 +138,34 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
             ui.postDelayed(this, 4000)
         }
     }
+    // A hint scoped to this video surface or window. Leave display mode selection to Android.
+    private fun preferHighRefresh(enable: Boolean) {
+        if (highRefreshRequested == enable) return
+        highRefreshRequested = enable
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val surface = screen.holder.surface
+                if (surface.isValid) surface.setFrameRate(if (enable) 120f else 0f,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                val rate = if (enable) {
+                    val display = screen.display ?: return
+                    val current = display.mode
+                    display.supportedModes.firstOrNull {
+                        it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight &&
+                            it.refreshRate in 119f..121f
+                    }?.refreshRate ?: return
+                } else 0f
+                window.attributes = window.attributes.apply { preferredRefreshRate = rate }
+            }
+        } catch (e: RuntimeException) {
+            Log.w("BondCast", "Display refresh preference unavailable", e)
+        }
+    }
+
     private fun shutdown() {
         generation++
+        preferHighRefresh(false)
         val oldMirror = mirror
         val oldRenderer = renderer
         mirror = null
@@ -154,9 +187,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         shutdown()
         val addr = address()
         ip = addr
-        val useAlternate = alternate
-        val fullHd = home.fullHd
-        home.alternate = useAlternate
+        val useAlternate = home.alternate
+        val mode = home.mode
         home.update(addr?.hostAddress, false, false, addr != null)
         if (addr == null) return
         // Wired TVs may omit the Wi-Fi service or reject multicast locks.
@@ -178,10 +210,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                         closeAbout()
                         endMedia()
                         mirroring = true
+                        preferHighRefresh(mode.highFrameRate)
                         pictureSize = null
                         home.visibility = View.VISIBLE
                     } else if (!running && mirroring) {
                         mirroring = false
+                        preferHighRefresh(false)
                         home.contact = 0
                         home.visibility = View.VISIBLE
                         fit(16,9)
@@ -212,7 +246,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
             home.update(addr.hostAddress, air == true, renderer != null, air == null || !rendererReady)
         }
         network.execute {
-            apple.open(mac, useAlternate, fullHd) { available ->
+            apple.open(mac, useAlternate, mode) { available ->
                 ui.post {
                     if (token == generation) {
                         air = available
@@ -327,18 +361,27 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         message("无法播放，请检查视频地址、格式或投屏权限")
     }
     private fun message(text: String) = Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
-    private fun chooseResolution(fullHd: Boolean) {
-        if (home.busy || !foreground || !ready || fullHd == home.fullHd) return
+    private fun chooseMode(up: Boolean) {
+        if (home.busy || !foreground || !ready) return
         if (mirroring && home.mirrorStatus == null) {
-            message("请先停止屏幕镜像，再切换分辨率")
+            message("请先停止屏幕镜像，再切换画质")
             return
         }
-        home.fullHd = fullHd
-        pref.edit().putBoolean("mirrorFullHd", fullHd).apply()
-        // The sender reads /info at connection time. Keep the receiver identity
-        // and all Android 5 decoder safeguards when changing the requested size.
+        val legacy = BuildConfig.FLAVOR == "legacy"
+        val mode = when {
+            legacy -> MirrorMode.legacy(up)
+            up -> home.mode.nextFps()
+            home.mode.highResolution && home.mirrorStatus != null -> home.mode.copy(height = 1080)
+            else -> home.mode.nextSize()
+        }
+        if (mode == home.mode) return
+        home.mode = mode
+        if (legacy) pref.edit().putBoolean("mirrorFullHd", mode.height == 1080).apply()
+        else pref.edit().putInt("mirrorHeight", mode.height).putInt("mirrorFps", mode.fps).apply()
+        // A new /info exchange is required for the sender to see this selection.
         reconnect()
-        message("已选择 ${home.resolution}，请重新发起镜像")
+        val label = if (mode.experimental) "实验档 " else ""
+        message("已选择 $label${mode.resolution} · ${mode.fps} 帧/秒，请重新发起镜像")
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -349,12 +392,21 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                 if (media.isNotEmpty() && !stopped) {
                     if (player.playWhenReady) player.pause() else player.play()
                 } else if (mirroring && home.mirrorStatus == null) {
-                    pictureSize?.let { message("镜像输入  $it") }
+                    pictureSize?.let { size ->
+                        if (BuildConfig.FLAVOR == "legacy") message("镜像输入  $size")
+                        else {
+                            val hz = screen.display?.refreshRate?.takeIf { it > 0 }?.roundToInt()
+                            val display = hz?.let { "  ·  系统 $it Hz" }.orEmpty()
+                            val input = mirror?.inputFps() ?: "统计中"
+                            val decoded = mirror?.decodedFps() ?: "统计中"
+                            message("$size$display\n输入 $input  ·  解码 $decoded 帧/秒")
+                        }
+                    }
                 } else if (!home.busy) reconnect()
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (BuildConfig.FLAVOR != "legacy" || media.isNotEmpty()) return super.onKeyDown(keyCode, event)
-                if (event.repeatCount == 0) chooseResolution(keyCode == KeyEvent.KEYCODE_DPAD_UP)
+                if (media.isNotEmpty()) return super.onKeyDown(keyCode, event)
+                if (event.repeatCount == 0) chooseMode(keyCode == KeyEvent.KEYCODE_DPAD_UP)
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> if (mirroring || media.isNotEmpty()) back()
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (media.isNotEmpty()) {
@@ -363,7 +415,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                 openAbout()
             } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.repeatCount == 0 &&
                 !mirroring && !home.busy && ready && foreground) {
-                alternate = !alternate
+                home.alternate = !home.alternate
+                pref.edit().putBoolean("mirrorAlternate", home.alternate).apply()
                 reconnect()
             }
             else -> return super.onKeyDown(keyCode,event)

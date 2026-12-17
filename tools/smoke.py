@@ -34,10 +34,11 @@ def request(host,port,req):
 
 v=plistlib.loads(request('127.0.0.1',air,b'GET /info RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: AirPlay/550.10\r\n\r\n'))
 display=v['displays'][0]
-assert v['name']=='BondCast' and [display[k] for k in ('width','height','maxFPS')]==[1920,1080,30]
+assert v['name']=='BondCast' and [display[k] for k in ('width','height','maxFPS')]==[2560,1440,60]
+assert v['features'] & (1 << 42) and abs(display['refreshRate'] - 1/60) < 1e-6
 assert display['rotation'] is False and v['features'] & (1 << 8) == 0
 assert v['features'] & 0xb3 == 0x80  # mirror; no photo, slideshow, video, HLS
-print('Mirror /info 1080p + sender-side rotation OK')
+print('Mirror /info 1440p60 + HEVC + sender-side rotation OK')
 dev = request(ip,port,b'GET /device.xml HTTP/1.1\r\nHost: TV\r\n\r\n')
 assert ET.fromstring(dev).find('.//{*}friendlyName').text=='BondCast'
 class LocalServer(ThreadingHTTPServer):
