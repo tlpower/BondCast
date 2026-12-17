@@ -1,0 +1,31 @@
+name: Publish BondCast 0.1.7
+on:
+  push:
+    branches: [codex/release-files/0.1.7]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'tlpower/BondCast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch the signed artifacts and verify the release tag
+        run: |
+          set -euo pipefail
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth=1 origin "$GITHUB_SHA" refs/tags/v0.1.7:refs/tags/v0.1.7
+          git checkout -q --detach "$GITHUB_SHA"
+          test "$(git rev-parse 'v0.1.7^{commit}')" = 'c44a74859b0534d793642fa75f9747263be235b6'
+          sha256sum --check SHA256SUMS
+          unzip -tq BondCast-0.1.7-source.zip
+          unzip -tq BondCast-0.1.7.apk
+          unzip -tq BondCast-0.1.7-android5.apk
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.7 --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "BondCast 0.1.7" --notes-file README.md \
+            BondCast-0.1.7.apk BondCast-0.1.7-android5.apk BondCast-0.1.7-source.zip SHA256SUMS
