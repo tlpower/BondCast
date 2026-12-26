@@ -1,8 +1,10 @@
 # BondCast
 
-Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。标准版默认请求 2K（2560×1440）、60 帧/秒，Android 5 兼容版默认 720p、30 帧。安装包同时包含 ARM 32 位和 64 位库。
+Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iPad、Mac 的实验性屏幕镜像和安卓视频应用的 DLNA 投屏。标准版通常默认请求 2K（2560×1440）、60 帧/秒，索尼 BRAVIA_ATV3_4K_CN 的 Android 9 固件默认 1080p、30 帧/秒。Android 5 兼容版默认 720p、30 帧/秒。安装包同时包含 ARM 32 位和 64 位库。
 
-**v0.1.7 下载**　[GitHub 发行页](https://github.com/tlpower/BondCast/releases/tag/v0.1.7) · [Gitee 发行页](https://gitee.com/tlpower/bond-cast/releases/tag/v0.1.7) · [完整源码与依赖](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7-source.zip)
+**v1.0.0 下载**　[GitHub 发行页](https://github.com/tlpower/BondCast/releases/tag/v1.0.0) · [Gitee 发行页](https://gitee.com/tlpower/bond-cast/releases/tag/v1.0.0) · [完整源码与依赖](https://github.com/tlpower/BondCast/releases/download/v1.0.0/BondCast-1.0.0-source.zip)
+
+[1.0.0 更新说明](docs/release-1.0.0.md)　镜像和 DLNA 播放时的留边改为纯黑色。缩短镜像音频丢包等待，改善视频积压后的追帧。持续晚到的画面仍可能与声音不同步。
 
 **只在可信网络使用。** 没有账户、广告、云端中转或后台常驻。未设置投屏密码，同一局域网内的其他设备也可发起投屏。
 
@@ -14,8 +16,8 @@ Android TV 局域网投屏接收端。只需在电视安装，支持 iPhone、iP
 
 | 电视系统 | 安装包 | 下载 |
 | --- | --- | --- |
-| Android 6.0 及以上（API 23+） | 标准版 `BondCast-0.1.7.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.7/BondCast-0.1.7.apk) |
-| Android 5.0 / 5.1（API 21 / 22） | 兼容版 `BondCast-0.1.7-android5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v0.1.7/BondCast-0.1.7-android5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v0.1.7/BondCast-0.1.7-android5.apk) |
+| Android 6.0 及以上（API 23+） | 标准版 `BondCast-1.0.0.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v1.0.0/BondCast-1.0.0.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v1.0.0/BondCast-1.0.0.apk) |
+| Android 5.0 / 5.1（API 21 / 22） | 兼容版 `BondCast-1.0.0-android5.apk` | [GitHub](https://github.com/tlpower/BondCast/releases/download/v1.0.0/BondCast-1.0.0-android5.apk) · [Gitee](https://gitee.com/tlpower/bond-cast/releases/download/v1.0.0/BondCast-1.0.0-android5.apk) |
 | Android 4.x 及以下 | 暂不支持 | — |
 
 Android 5 兼容版的有声视频和部分镜像内容可能无法播放，详见[测试范围](#016-测试范围)。
@@ -51,13 +53,13 @@ adb -s <电视序列号> install -r <APK路径>
 - **安卓手机或其他设备**　在支持 DLNA 的视频 App 内点击「投屏」或 TV 图标，选择 BondCast。播放器支持可直接访问的 HTTP(S) MP4、HLS 等媒体。电视自行拉取视频，播放互联网内容需要联网。受限链接、登录凭证、应用白名单或 DRM 可能导致看不到设备、黑屏或无法播放。没有实现安卓系统级整屏镜像、Miracast 或 Chromecast。
 - **电视遥控器**　待机页按确定刷新接收服务，镜像时按确定查看输入尺寸。DLNA 播放时按确定暂停或继续，左右键快退或快进 10 秒。播放或镜像时按返回断开，在待机页再按返回退出。切到电视主界面也会停止接收。
 
-### 标准版 0.1.7 的镜像画质
+### 标准版 1.0.0 的镜像画质
 
-首次安装或没有保存过画质时，默认请求 **2K（2560×1440）、60 帧/秒**。覆盖升级会保留已保存的分辨率和帧率。请停止镜像，等电视显示「等待投屏」后操作遥控器。选择会自动保存，重新发起镜像后生效。按左键可在「关于」页查看当前设置。
+没有保存过画质时，索尼 `BRAVIA_ATV3_4K_CN` 的 Android 9 固件默认请求 **1080p、30 帧/秒**，其他设备默认请求 **2K（2560×1440）、60 帧/秒**。覆盖升级会保留已保存的分辨率和帧率。请停止镜像，等电视显示「等待投屏」后操作遥控器。选择会自动保存，重新发起镜像后生效。按左键可在「关于」页查看当前设置。
 
 - **上键**按 60 → 120（实验）→ 30 → 60 帧/秒循环切换。**下键**按 2K（1440p）→ 4K（2160p，实验）→ 1080p → 2K 循环切换。两项可独立设置。
 - 选择 120 帧后，接收端会声明 120 帧上限并在镜像时向 Android 请求高刷新率。手机仍可降低发送帧率，系统也可能保持原来的刷新率。应用不做插帧。
-- 连续滚动手机页面几秒，按电视遥控器**确定键**查看输入尺寸、最近一秒的输入和解码帧数，以及系统报告的刷新率。解码统计的是提交给显示缓冲区的帧数，最终显示帧数还受系统调度和屏幕刷新率影响。对比各档时请使用同一段动态内容，静止画面可能只有几帧。
+- 连续滚动手机页面几秒，按电视遥控器**确定键**查看输入尺寸、最近一秒的输入和解码帧数，以及系统报告的刷新率。解码统计包含追帧时跳过显示的画面，最终显示帧数还受系统调度和屏幕刷新率影响。对比各档时请使用同一段动态内容，静止画面可能只有几帧。
 - 2K 和 4K 会额外声明 H.265（HEVC）支持，保留 H.264 接收。建议使用有线网络。若卡顿，先试 30 帧。若电视解码失败，按下键退回 1080p 再重新连接。切换设置不影响 DLNA。
 
 ### 镜像方向和 Android 5 分辨率
@@ -126,6 +128,23 @@ fi
 - 在专用模拟器打开应用，运行 `python3 tools/multi_client.py <模拟器序列号>` 检查并行查询、初步配对、会话互斥及断开交接。使用空媒体列表的测试会话，不模拟真实手机完整协商。
 - 在带有 `toybox nc` 的模拟器前台打开应用后，运行 `python3 tools/discovery.py <模拟器序列号>` 检查本机 SSDP 和 mDNS 查询。运行 `python3 tools/smoke.py <模拟器序列号> <测试片路径>` 测试镜像参数、媒体播放、遥控暂停、跳转、恢复与断开。使用 20 秒以上、元数据位于文件开头的 MP4，测试服务器仅绑定本机回环地址。
 
+### 1.0.0 镜像排查
+
+如果镜像画面落后于声音，先用同一段视频比较手机本地播放和屏幕镜像，再比较 1080p、30 帧与原画质。更改画质后要重新连接。
+
+有声镜像播放几秒后按确定键。「最晚」显示上一个统计周期（约 3 秒）里，解码输出相对音频播放时钟的最大迟到时间。0 ms 表示有时间基准的帧均按时或提前就绪。没有可用的音频时钟时不显示该项。它无法测出片源本身的配音偏差或电视面板、音响的额外延迟。
+
+使用 `adb -s <电视序列号> logcat -s BondCast BondCast.Native` 查看以下指标。请结合连续几个周期判断，静止画面和启动阶段可能有较长的间隔。
+
+| 日志字段 | 含义 |
+| --- | --- |
+| `gapMs`、`queueMs` | 两次视频接收回调之间的最大间隔，以及视频进入回调后到解码线程开始处理的最长等待。接收线程也可能因队列满而阻塞 |
+| `inputLateMs`、`outputLateMs` | 视频在接收和解码输出时相对音频时钟的最大迟到毫秒数。两项独立取最大值，可能对应不同帧。`null` 表示缺少有效时间基准 |
+| `skipped` | 本周期追赶时跳过显示的已解码帧数 |
+| `RTP audio gaps`、`audioDrops`、`underruns` | 原生层跳过的缺包数（在 1、2、4、8 等累计值时记录）、音频接收队列丢包数和当前音轨缓冲耗尽次数 |
+
+标准版调试包的 `DecoderProbe` 增加 `-e mode loss` 和 `-e mode sync`。前者验证丢包、重传及序号回绕。后者在 Android 7 及以上模拟视频停收 1.5 秒、音频继续播放，再分批补发视频，对照系统渲染回调与音频时钟。`tv` 模式增加了上下及左右留边的合成屏幕像素检查。
+
 ### 0.1.7 设置与高帧率测试
 
 - 在专用模拟器安装标准版，确认待机页显示 2K、60 帧/秒。用上下键更改画质，用右键切换发现模式。退出重开后核对待机页、设备名和镜像服务 `/info` 的分辨率及帧率。覆盖安装时保留数据，确认旧设置仍生效。
@@ -151,7 +170,7 @@ fi
 
 ## 第三方代码
 
-- [UxPlay](https://github.com/FDH2/UxPlay/tree/248d3c270addc999dca151b765c7ba4868627d46) 的接收库位于 vendor/uxplay，包含 llhttp 与 playfair 等依赖。Android 适配修改了 mDNS 主机名、设备标识、镜像连接状态回调、视频参数保留、旋转声明、重复尺寸通知、短包处理与线程退出时的回收逻辑，JNI 入口在 app/src/main/cpp/bridge.c。未使用桌面渲染器。
+- [UxPlay](https://github.com/FDH2/UxPlay/tree/248d3c270addc999dca151b765c7ba4868627d46) 的接收库位于 vendor/uxplay，包含 llhttp 与 playfair 等依赖。Android 适配修改了 mDNS 主机名、设备标识、镜像连接状态回调、视频参数保留、旋转声明、重复尺寸通知、短包处理、音频重传等待与线程退出时的回收逻辑，JNI 入口在 app/src/main/cpp/bridge.c。未使用桌面渲染器。
 - [libplist](https://github.com/libimobiledevice/libplist/tree/978fe4205bd4380da2d2aa1ab7a766edfddd0f82) 的 C 源码和 libcnary 位于 vendor/plist。
 - [OpenSSL 3.5.10](https://github.com/openssl/openssl/tree/938b2b47eb2a7c2d12fd0f23aa14b560249883ca) 由 tools/crypto.sh 下载并校验提交，按两种 ABI 构建静态 libcrypto。
 - 标准版播放使用 AndroidX Media3 1.9.2，Android 5 兼容版使用 1.8.1。原生组件许可证随包存放在 assets/licenses。依赖版本和来源见 [notices](notices/)。

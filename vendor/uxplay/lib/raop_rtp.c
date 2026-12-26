@@ -417,6 +417,7 @@ raop_rtp_thread_udp(void *arg)
     raop_rtp->ntp_start_time = raop_ntp_get_local_time();
 
     int no_resend = (raop_rtp->control_rport == 0); /* true when control_rport is not set */
+    const int resend_ct = no_resend ? 0 : raop_rtp->ct;
 
     logger_log(raop_rtp->logger, LOGGER_DEBUG, "raop_rtp start_time = %8.6f (raop_rtp audio)",
                ((double) raop_rtp->ntp_start_time) / SEC);
@@ -641,7 +642,7 @@ raop_rtp_thread_udp(void *arg)
                 unsigned short seqnum = 0;
                 uint32_t rtp_timestamp = 0;
 
-                while ((payload = raop_buffer_dequeue(raop_rtp->buffer, &payload_size, &rtp_timestamp, &seqnum, no_resend))) {
+                while ((payload = raop_buffer_dequeue(raop_rtp->buffer, &payload_size, &rtp_timestamp, &seqnum, resend_ct))) {
                     if (payload_size == 4 && memcmp(payload, no_data_marker, 4) == 0) {
                         free (payload);
                         continue;

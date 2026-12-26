@@ -2,6 +2,8 @@ package home.bondcast
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.*
@@ -51,16 +53,21 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        stage = FrameLayout(this)
+        // Both players resize the SurfaceView. Fill the exposed margins, not the video surface.
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        stage = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         screen = SurfaceView(this).apply { holder.addCallback(this@MainActivity) }
         home = Lobby(this)
         home.alternate = pref.getBoolean("mirrorAlternate", false)
         home.mode = if (BuildConfig.FLAVOR == "legacy") {
             MirrorMode.legacy(pref.getBoolean("mirrorFullHd", false))
-        } else MirrorMode.standard(
-            pref.getInt("mirrorHeight", MirrorMode.DEFAULT_HEIGHT),
-            pref.getInt("mirrorFps", MirrorMode.DEFAULT_FPS)
-        )
+        } else {
+            val defaults = MirrorMode.defaults(Build.VERSION.SDK_INT, Build.PRODUCT)
+            MirrorMode.standard(
+                pref.getInt("mirrorHeight", defaults.height),
+                pref.getInt("mirrorFps", defaults.fps)
+            )
+        }
         stage.addView(screen, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         stage.addView(home, FrameLayout.LayoutParams(-1, -1))
         setContentView(stage)
@@ -70,7 +77,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
         home.isFocusable = false
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()
-                .setUserAgent("BondCast/0.1").setConnectTimeoutMs(8000).setReadTimeoutMs(12000)))
+                .setUserAgent(USER_AGENT).setConnectTimeoutMs(8000).setReadTimeoutMs(12000)))
             .build().also {
                 it.addListener(this)
                 it.volume = volume / 100f
@@ -399,7 +406,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, Player.Listener {
                             val display = hz?.let { "  ·  系统 $it Hz" }.orEmpty()
                             val input = mirror?.inputFps() ?: "统计中"
                             val decoded = mirror?.decodedFps() ?: "统计中"
-                            message("$size$display\n输入 $input  ·  解码 $decoded 帧/秒")
+                            val late = mirror?.peakLateMs()?.let { "  ·  最晚 ${it}ms" }.orEmpty()
+                            message("$size$display\n输入 $input  ·  解码 $decoded 帧/秒$late")
                         }
                     }
                 } else if (!home.busy) reconnect()

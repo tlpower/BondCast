@@ -2,6 +2,7 @@ BondCast   ·   GPL-3.0-only
 Copyright © 2026 BondCast contributors
 
 2026-12-12 至 2026-12-13 修改了 UxPlay 的 Android 接入、服务发现、连接管理和镜像接收。各组件保留原有版权及许可。
+2026-12-26 调整了 UxPlay 的镜像音频丢包重传等待和统计。
 
 UxPlay 与 Playfair   ·   GNU GPL v3
 部分接收代码   ·   GNU LGPL v2.1 或更新版本

@@ -1,6 +1,7 @@
 package home.bondcast
 
 import android.media.*
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -12,6 +13,7 @@ import java.util.concurrent.TimeUnit
 internal interface MirrorSession : AutoCloseable {
     fun inputFps(): Int? = null
     fun decodedFps(): Int? = null
+    fun peakLateMs(): Long? = null
     fun open(id: ByteArray, alternate: Boolean, mode: MirrorMode, ready: (Boolean) -> Unit)
 }
 
@@ -35,6 +37,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
     private val outputRate = FrameRate()
     override fun inputFps() = inputRate.fps(System.nanoTime())
     override fun decodedFps() = outputRate.fps(System.nanoTime())
+    override fun peakLateMs() = timing.peakLateMs
     private val legacy = BuildConfig.FLAVOR == "legacy"
     private external fun start(id: ByteArray, alternate: Boolean, height: Int, fps: Int): Long
     private external fun stop(handle: Long)
@@ -73,6 +76,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
     @Volatile private var audio: MirrorAudio? = null
     private var videoClock = 0L
     private val info = MediaCodec.BufferInfo()
+    private val timing = MirrorTiming()
 
     override fun open(id: ByteArray, alternate: Boolean, mode: MirrorMode, ready: (Boolean) -> Unit) {
         val ok = runCatching {
@@ -136,6 +140,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
             1 + ((data?.size ?: 0) - 1).coerceAtLeast(0) / unitSize
         } else 0
         val arrival = if (units > 0) System.nanoTime() else 0L
+        val dueAtInput = if (units > 0) audio?.presentationTime(pts, arrival) else null
         if (units > 0) {
             while (!videoSpace.tryAcquire(units, 25, TimeUnit.MILLISECONDS)) if (closed) return
         }
@@ -166,6 +171,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
                 }
                 1, 10 -> if (!failed) {
                     begin()
+                    timing.input(arrival, dueAtInput, System.nanoTime())
                     val hevc = type == 10
                     if (hevc != stream.hevc) {
                         resetVideo()
@@ -233,6 +239,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
         stream = VideoStream(false, mode)
         inputRate.reset()
         outputRate.reset()
+        timing.reset()
     }
 
     private fun fail(e: Exception) {
@@ -243,7 +250,7 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
         clear()
     }
 
-    private fun decoder(format: MediaFormat): MediaCodec {
+    private fun decoder(format: MediaFormat, tryLowLatency: Boolean = true): MediaCodec {
         val codec = if (software) {
             val fallback = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
                 !it.isEncoder && (it.name.startsWith("OMX.google.") || it.name.startsWith("c2.android.")) &&
@@ -257,12 +264,23 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
                 ?: error("No decoder for ${stream.mime} ${stream.width}x${stream.height}")
             MediaCodec.createByCodecName(name)
         } else MediaCodec.createDecoderByType(stream.mime)
+        val lowLatency = tryLowLatency && Build.VERSION.SDK_INT >= 30 && runCatching {
+            codec.codecInfo.getCapabilitiesForType(stream.mime)
+                .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+        }.getOrDefault(false)
         try {
+            if (lowLatency) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             codec.configure(format, surface, null, 0)
             codec.start()
+            if (lowLatency) Log.i("BondCast", "Mirror low latency enabled")
             return codec
         } catch (e: Exception) {
             releaseDecoder(codec)
+            if (lowLatency && Build.VERSION.SDK_INT >= 30) {
+                Log.w("BondCast", "Retrying decoder without low latency", e)
+                format.removeKey(MediaFormat.KEY_LOW_LATENCY)
+                return decoder(format, false)
+            }
             throw e
         }
     }
@@ -316,6 +334,10 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
     }
 
     private fun drain(codec: MediaCodec) {
+        // At most one late output is held, and only within this non-blocking drain.
+        // A newer compressed packet alone doesn't guarantee a displayable image.
+        var pending = -1
+        var pendingPts = 0L
         while (true) {
             val i = codec.dequeueOutputBuffer(info, 0)
             if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -331,7 +353,10 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
                 }
                 continue
             }
-            if (i < 0) return
+            if (i < 0) {
+                if (pending >= 0) codec.releaseOutputBuffer(pending, System.nanoTime())
+                return
+            }
             if (info.size <= 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                 codec.releaseOutputBuffer(i, false)
                 continue
@@ -343,15 +368,31 @@ class Mirror(private val surface: Surface, private val state: (Boolean, String?)
                 videoClock = now - pts * 1000 + 60_000_000
             val audioTarget = audio?.presentationTime(pts, now)
             val target = audioTarget ?: (videoClock + pts * 1000)
+            if (pending >= 0) {
+                if (pts > pendingPts && target <= now) {
+                    codec.releaseOutputBuffer(pending, false)
+                    timing.skipped++
+                } else codec.releaseOutputBuffer(pending, now)
+                pending = -1
+            }
             // Catch up only after decoding. Always release the final still.
             val ahead = when {
                 videoSpace.availablePermits() <= 6 -> 0L
                 audioTarget != null -> 180_000_000L
                 else -> 60_000_000L
             }
-            codec.releaseOutputBuffer(i, target.coerceIn(now, now + ahead))
+            if (shown && audioTarget != null && now - audioTarget > 80_000_000L) {
+                pending = i
+                pendingPts = pts
+            } else codec.releaseOutputBuffer(i, target.coerceIn(now, now + ahead))
             outputFrames++
             outputRate.record(now)
+            timing.output(now, audioTarget)
+            if (timing.due(now)) {
+                Log.i("BondCast", "Mirror ${stream.label} in=${inputFps()} decoded=${decodedFps()} " +
+                    "${timing.summary()} ${audio?.stats().orEmpty()}")
+                timing.reset(now)
+            }
             if (!shown) {
                 shown = true
                 // On Android 5 an AAC codec can hang on release if AVC startup fails.

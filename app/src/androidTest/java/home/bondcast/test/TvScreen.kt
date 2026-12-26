@@ -70,6 +70,31 @@ class TvScreen(private val test: Instrumentation) {
             (0..46).all { Color.green(picture.getPixel(it,4)) < 50 }
     }
 
+    // PixelCopy(screen) omits the margins. Check both axes in the composed image.
+    fun verifyMargins() {
+        val fit = MainActivity::class.java.getDeclaredMethod("fit", Int::class.java, Int::class.java)
+            .apply { isAccessible = true }
+        for (wide in listOf(false, true)) {
+            test.runOnMainSync {
+                if (wide) fit.invoke(tv, 3, 1) else fit.invoke(tv, 1, 2)
+            }
+            await("Missing margins") {
+                if (wide) screen.top > 0 else screen.left > 0
+            }
+            test.waitForIdleSync()
+            val shot = test.uiAutomation.takeScreenshot()
+            try {
+                // The first-run Android fullscreen prompt can cover the top center.
+                val x = shot.width / 8
+                val y = shot.height / 2
+                val margin = if (wide) screen.top / 2 else screen.left / 2
+                val edges = if (wide) listOf(shot.getPixel(x, margin), shot.getPixel(x, shot.height - margin - 1))
+                    else listOf(shot.getPixel(margin, y), shot.getPixel(shot.width - margin - 1, y))
+                check(edges.all { it == Color.BLACK }) { "wide=$wide margin pixels=${edges.map { Integer.toHexString(it) }}" }
+            } finally { shot.recycle() }
+        }
+    }
+
     fun verifyIdle() {
         await("No return to lobby") { lobby.visibility == View.VISIBLE && lobby.mirrorStatus == null }
         test.runOnMainSync { tv.finish() }

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MirrorModeTest {
+    @Test fun onlyTheAffectedPieFirmwareStartsAtFullHd30() {
+        val product = "BRAVIA_ATV3_4K_CN"
+        val preset = MirrorMode.defaults(28, product)
+        assertEquals(MirrorMode(1080, 30), preset)
+        assertFalse(preset.highResolution)
+        assertEquals(MirrorMode(), MirrorMode.defaults(28, "BRAVIA_ATV4_4K_CN"))
+        assertEquals(MirrorMode(), MirrorMode.defaults(34, product))
+    }
+
     @Test fun defaultsAndIndependentToggles() {
         val standard = MirrorMode()
         assertEquals(2560, standard.width)

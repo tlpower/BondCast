@@ -33,6 +33,8 @@ internal class MirrorAudio(private val unavailable: (MirrorAudio, Exception) -> 
     private var lastWrite = 0L
     private var retries = 0
     private var trimmed = 0
+    @Volatile private var underruns: Int? = null
+    private var nextStats = 0L
     @Volatile private var latestPts = 0L
     @Volatile private var closed = false
     private val worker = Thread({ run() }, "MirrorAudio").apply { start() }
@@ -49,6 +51,8 @@ internal class MirrorAudio(private val unavailable: (MirrorAudio, Exception) -> 
     }
 
     fun presentationTime(pts: Long, now: Long) = clock.presentationTime(pts, now)
+
+    fun stats() = "audioDrops=${dropped.get()} underruns=$underruns"
 
     override fun close() {
         closed = true
@@ -83,6 +87,8 @@ internal class MirrorAudio(private val unavailable: (MirrorAudio, Exception) -> 
             runCatching { out.release() }.onFailure { Log.w("BondCast", "Audio output release failed", it) }
         }
         track = null
+        underruns = null
+        nextStats = 0
         framesWritten = 0
         playDeadline = 0
         lastWrite = 0
@@ -192,6 +198,10 @@ internal class MirrorAudio(private val unavailable: (MirrorAudio, Exception) -> 
         }
         lastWrite = System.nanoTime()
         if (!closed && playDeadline == 0L) {
+            if (Build.VERSION.SDK_INT >= 24 && lastWrite >= nextStats) {
+                underruns = out.underrunCount
+                nextStats = lastWrite + 1_000_000_000L
+            }
             val head = out.playbackHeadPosition.toLong() and 0xffffffffL
             val queued = (framesWritten - head) and 0xffffffffL
             clock.update(info.presentationTimeUs, queued - info.size / FRAME_BYTES, System.nanoTime())

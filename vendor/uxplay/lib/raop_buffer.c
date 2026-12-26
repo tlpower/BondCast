@@ -59,6 +59,7 @@ struct raop_buffer_s {
     int is_empty;
     unsigned short first_seqnum;
     unsigned short last_seqnum;
+    unsigned int skipped_packets;
 
     /* RTP buffer entries */
     raop_buffer_entry_t entries[RAOP_BUFFER_LENGTH];
@@ -230,7 +231,7 @@ raop_buffer_enqueue(raop_buffer_t *raop_buffer, unsigned char *data, unsigned sh
 }
 
 void *
-raop_buffer_dequeue(raop_buffer_t *raop_buffer, unsigned int *length, uint32_t *rtp_timestamp, unsigned short *seqnum, int no_resend) {
+raop_buffer_dequeue(raop_buffer_t *raop_buffer, unsigned int *length, uint32_t *rtp_timestamp, unsigned short *seqnum, int resend_ct) {
     assert(raop_buffer);
 
     /* Calculate number of entries in the current buffer */
@@ -241,24 +242,28 @@ raop_buffer_dequeue(raop_buffer_t *raop_buffer, unsigned int *length, uint32_t *
         return NULL;
     }
 
-    /* Get the first buffer entry for inspection */
+    /* BondCast: keep the resend wait below the 150 ms PCM pre-roll. At 44.1 kHz
+     * eight 480-sample ELD packets take 87 ms, four 1024-sample AAC packets 93 ms.
+     * Keep the full reorder buffer for other codecs. */
+    int window = RAOP_BUFFER_LENGTH - 1;
+    if (!resend_ct) window = 0;
+    else if (resend_ct == 8) window = 8;
+    else if (resend_ct == 4) window = 4;
     raop_buffer_entry_t *entry = &raop_buffer->entries[raop_buffer->first_seqnum % RAOP_BUFFER_LENGTH];
-    if (no_resend) {
-        /* If we do no resends, always return the first entry */
-    } else if (!entry->filled) {
-        /* Check how much we have space left in the buffer */
-        if (entry_count < RAOP_BUFFER_LENGTH) {
-            /* Return nothing and hope resend gets on time */
-            return NULL;
+    while (!entry->filled) {
+        if (entry_count <= window) return NULL;
+        /* Skip expired holes without making the ready packets wait for another datagram. */
+        raop_buffer->first_seqnum++;
+        unsigned int skipped = ++raop_buffer->skipped_packets;
+        /* Report counts at powers of two so packet loss cannot flood the TV log. */
+        if (raop_buffer->logger && (skipped & (skipped - 1)) == 0) {
+            logger_log(raop_buffer->logger, LOGGER_WARNING, "Mirror RTP audio gaps=%u window=%d", skipped, window);
         }
-        /* Risk of buffer overrun, return empty buffer */
+        if (--entry_count == 0) return NULL;
+        entry = &raop_buffer->entries[raop_buffer->first_seqnum % RAOP_BUFFER_LENGTH];
     }
 
-    /* Update buffer and validate entry */
     raop_buffer->first_seqnum += 1;
-    if (!entry->filled) {
-        return NULL;
-    }
     entry->filled = 0;
 
     /* Return entry payload buffer */

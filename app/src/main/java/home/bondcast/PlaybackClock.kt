@@ -26,6 +26,9 @@ internal class PlaybackClock {
         val current = anchor ?: return null
         if (now - current.updated > 500_000_000) return null
         val target = current.offset + ptsUs * 1000
-        return target.takeIf { abs(it - now) <= 250_000_000 }
+        // A fresh playback head can still be seconds ahead of a stalled TCP stream.
+        // Keep that lateness measurable. Never schedule a far-future timestamp or
+        // mistake a completely different sender timeline for a recoverable backlog.
+        return target.takeIf { it - now in -5_000_000_000L..250_000_000L }
     }
 }

@@ -3,13 +3,17 @@ package home.bondcast.test
 import android.app.Activity
 import android.app.Instrumentation
 import android.graphics.SurfaceTexture
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import home.bondcast.BuildConfig
 import home.bondcast.Mirror
+import home.bondcast.MirrorAudio
 import home.bondcast.MirrorMode
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
@@ -18,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Synthetic sample playback tests the decoder boundary without pairing a real phone. */
 class DecoderProbe : Instrumentation() {
+    private external fun audioGap(ct: Int, repairAfter: Int): Int
     private external fun openStream(target: Mirror, port: IntArray): Long
     private external fun closeStream(handle: Long)
     private var mode = "direct"
@@ -28,7 +33,8 @@ class DecoderProbe : Instrumentation() {
     }
     override fun onStart() {
         val legacy = BuildConfig.FLAVOR == "legacy"
-        if (mode == "tv" && (legacy || Build.VERSION.SDK_INT < 24)) {
+        val useScreen = mode == "tv" || mode == "sync"
+        if (useScreen && (legacy || Build.VERSION.SDK_INT < 24)) {
             finish(Activity.RESULT_CANCELED, Bundle().apply { putString("decoder", "TV pixel test requires the standard APK and API 24") })
             return
         }
@@ -52,7 +58,7 @@ class DecoderProbe : Instrumentation() {
         val failure = AtomicReference<String>()
         texture.setOnFrameAvailableListener { frame.countDown() }
         val started = CountDownLatch(1)
-        val tv = if (mode == "tv") TvScreen(this) else null
+        val tv = if (useScreen) TvScreen(this) else null
         val mirror = tv?.receiver() ?: Mirror(surface, { running, error ->
             if (running) started.countDown()
             if (error != null) failure.set(error)
@@ -81,6 +87,16 @@ class DecoderProbe : Instrumentation() {
             error("Expected $count video outputs, got ${field.getInt(mirror)}")
         }
         val result = runCatching {
+            if (mode == "loss") {
+                System.loadLibrary("bondcast")
+                val eld = audioGap(8, -1)
+                val lc = audioGap(4, -1)
+                val immediate = audioGap(0, -1)
+                android.util.Log.i("BondCast", "Audio gap (packets): ELD=$eld LC=$lc noResend=$immediate")
+                check(eld == 8 && lc == 4 && immediate == 1) { "ELD=$eld LC=$lc noResend=$immediate" }
+                check(audioGap(8, 6) == 6 && audioGap(4, 2) == 2) { "Resend not restored in order" }
+                return@runCatching
+            }
             if (height > 1080) {
                 val bytes = context.assets.open("$height.hevc").use { it.readBytes() }
                 connect().hevc(bytes, width, height)
@@ -104,6 +120,16 @@ class DecoderProbe : Instrumentation() {
             fun csd(key: String): ByteArray = fmt.getByteBuffer(key)!!.duplicate().let { ByteArray(it.remaining()).apply { it.get(this) } }
             val prefix = csd("csd-0") + csd("csd-1")
             for (i in 0 until extractor.trackCount) extractor.selectTrack(i)
+            val buffer = ByteBuffer.allocate(262144)
+            if (mode == "sync") {
+                mirror.packet(3, null, 0)
+                checkNotNull(tv).connecting()
+                mirror.packet(2, null, (width.toLong() shl 16) or height.toLong())
+                checkSync(mirror, extractor, video, prefix, buffer)
+                expectFrames(120)
+                tv.verifyPicture()
+                return@runCatching
+            }
             val wire = if (mode == "wire" || testFps > 0 || fullHd || tv != null) {
                 connect().apply { config(csd("csd-0"), csd("csd-1"), width, height) }
             } else {
@@ -113,7 +139,6 @@ class DecoderProbe : Instrumentation() {
                 }
                 null
             }
-            val buffer = ByteBuffer.allocate(262144)
             if (testFps > 0) {
                 val frames = mutableListOf<ByteArray>()
                 do {
@@ -167,6 +192,7 @@ class DecoderProbe : Instrumentation() {
                 burst(wire, "probe.mp4", 3_700_000)
                 expectFrames(141)
                 tv.verifyPicture()
+                tv.verifyMargins()
             } else {
                 check(started.await(1,TimeUnit.SECONDS)) { "Session not started" }
                 check(frame.await(3,TimeUnit.SECONDS)) { "No video frame" }
@@ -175,6 +201,7 @@ class DecoderProbe : Instrumentation() {
         }
         if (native != 0L) closeStream(native)
         socket?.close()
+        if (mode == "sync") mirror.packet(0, null, 0)
         if (tv != null) tv.verifyIdle() else {
             mirror.packet(0,null,0)
             mirror.close()
@@ -184,6 +211,62 @@ class DecoderProbe : Instrumentation() {
         texture.release()
         finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("decoder",result.exceptionOrNull()?.stackTraceToString() ?: "$mode ${height}p OK") })
+    }
+
+    // Hold video for 1.5 s while AAC continues, then deliver the backlog in bursts.
+    @android.annotation.TargetApi(24)
+    private fun checkSync(mirror: Mirror, clip: MediaExtractor, video: Int, prefix: ByteArray, buffer: ByteBuffer) {
+        val pictures = mutableListOf<ByteArray>()
+        val sounds = mutableListOf<ByteArray>()
+        do {
+            buffer.clear()
+            val size = clip.readSampleData(buffer, 0)
+            val bytes = ByteArray(size).apply { buffer.get(this) }
+            if (clip.sampleTrackIndex == video) pictures.add(if (pictures.isEmpty()) prefix + bytes else bytes)
+            else sounds.add(bytes)
+        } while (clip.advance())
+        check(pictures.size == 30 && sounds.isNotEmpty())
+        val audio = Mirror::class.java.getDeclaredField("audio").apply { isAccessible = true }.get(mirror) as MirrorAudio
+        val base = 1_700_000_000_000_000L
+        val start = System.nanoTime()
+        var sample = 0
+        var lateMs: Long? = null
+        val recovered = CountDownLatch(1)
+        val errorMs = AtomicReference<Long>()
+        fun waitUntil(us: Long) {
+            val delay = start + us * 1000 - System.nanoTime()
+            if (delay > 0) Thread.sleep(delay / 1_000_000, (delay % 1_000_000).toInt())
+        }
+        repeat(120) { i ->
+            val pts = i * 1_000_000L / 30
+            val arrival = if (i in 30..89) 2_500_000L + (i - 30) / 10 * 83_333L else pts
+            while (sample * 1_024_000_000L / 44100 <= arrival) {
+                val us = sample * 1_024_000_000L / 44100
+                waitUntil(us)
+                mirror.packet(4, sounds[sample % sounds.size], base + us)
+                sample++
+            }
+            waitUntil(arrival)
+            val now = System.nanoTime()
+            if (i == 30) {
+                lateMs = audio.presentationTime(base + pts, now)?.let { (now - it) / 1_000_000 }
+                val codec = Mirror::class.java.getDeclaredField("video").apply { isAccessible = true }.get(mirror) as MediaCodec
+                codec.setOnFrameRenderedListener({ _, framePts, rendered ->
+                    if (framePts >= base + 3_500_000) {
+                        val target = audio.presentationTime(framePts, System.nanoTime())
+                        if (target != null) {
+                            errorMs.set((rendered - target) / 1_000_000)
+                            recovered.countDown()
+                        }
+                    }
+                }, Handler(Looper.getMainLooper()))
+            }
+            mirror.packet(1, pictures[i % pictures.size], base + pts)
+        }
+        check(recovered.await(1, TimeUnit.SECONDS)) { "No timed frame after the burst" }
+        val finalMs = errorMs.get()
+        android.util.Log.i("BondCast", "Sync probe: first late input=${lateMs}ms recovered render error=${finalMs}ms")
+        check(lateMs in 1000L..1800L && finalMs in -100L..100L) { "Late=$lateMs final=$finalMs" }
     }
 
     private fun burst(wire: MirrorWire, asset: String, base: Long) {

@@ -31,6 +31,11 @@ data class MirrorMode(val height: Int = DEFAULT_HEIGHT, val fps: Int = DEFAULT_F
         const val DEFAULT_HEIGHT = 1440
         const val DEFAULT_FPS = 60
 
+        // Keep the lighter AVC preset confined to this Android 9 BRAVIA firmware.
+        fun defaults(sdk: Int, product: String) =
+            if (sdk == 28 && product.equals("BRAVIA_ATV3_4K_CN", ignoreCase = true))
+                MirrorMode(1080, 30) else MirrorMode()
+
         fun standard(height: Int, fps: Int) = MirrorMode(
             if (height == 1080 || height == 1440 || height == 2160) height else DEFAULT_HEIGHT,
             if (fps == 30 || fps == 60 || fps == 120) fps else DEFAULT_FPS
